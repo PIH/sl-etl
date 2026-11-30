@@ -200,6 +200,33 @@ where e.voided = 0
   and e.date_changed > e.date_created + interval @grace_minutes minute
   and not exists (select 1 from temp_ecs_excluded_users x where x.user_id = e.changed_by);
 
+-- 4b. provider changed (UHM-9669). Changing a form's provider does not set encounter.changed_by /
+--     date_changed; it voids the old encounter_provider row and adds a new one. Count it when the old
+--     row was voided after the grace period, that provider is no longer on the form (a re-save that
+--     recreates the same provider is not a change) and the form has an active row for another provider.
+--     If the form already has a details change from 4 above, keep the later of the two (one per form).
+insert into temp_ecs_details (encounter_id, changed_by, date_changed)
+select ep.encounter_id, ep.voided_by, ep.date_voided
+from encounter_provider ep
+inner join temp_ecs_enc e on e.encounter_id = ep.encounter_id
+where ep.voided = 1
+  and e.voided = 0
+  and ep.voided_by is not null
+  and ep.date_voided > e.date_created + interval @grace_minutes minute
+  and not exists (select 1 from temp_ecs_excluded_users x where x.user_id = ep.voided_by)
+  and (ep.void_reason is null
+       or (ep.void_reason not regexp 'SL-[0-9]+' and ep.void_reason not like '%merg%'))
+  and not exists (select 1 from encounter_provider same_ep
+                  where same_ep.encounter_id = ep.encounter_id and same_ep.voided = 0
+                    and same_ep.provider_id = ep.provider_id)
+  and exists (select 1 from encounter_provider other_ep
+              where other_ep.encounter_id = ep.encounter_id and other_ep.voided = 0
+                and other_ep.provider_id <> ep.provider_id)
+order by ep.date_voided
+on duplicate key update
+  changed_by   = if(values(date_changed) > date_changed, values(changed_by), changed_by),
+  date_changed = if(values(date_changed) > date_changed, values(date_changed), date_changed);
+
 delete d
 from temp_ecs_details d
 inner join temp_ecs_events c
