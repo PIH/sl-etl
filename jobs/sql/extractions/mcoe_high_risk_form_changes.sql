@@ -312,26 +312,28 @@ where e.voided = 0
 --     recreates the same provider is not a change) and the form has an active row for another provider.
 --     If the form already has a details change from 4 above, keep the later of the two (one per form).
 insert into temp_hrc_details (encounter_id, changed_by, date_changed)
-select ep.encounter_id, ep.voided_by, ep.date_voided
-from encounter_provider ep
-inner join temp_hrc_enc e on e.encounter_id = ep.encounter_id
-where ep.voided = 1
-  and e.voided = 0
-  and ep.voided_by is not null
-  and ep.date_voided > e.date_created + interval @grace_minutes minute
-  and not exists (select 1 from temp_hrc_excluded_users x where x.user_id = ep.voided_by)
-  and (ep.void_reason is null
-       or (ep.void_reason not regexp 'SL-[0-9]+' and ep.void_reason not like '%merg%'))
-  and not exists (select 1 from encounter_provider same_ep
-                  where same_ep.encounter_id = ep.encounter_id and same_ep.voided = 0
-                    and same_ep.provider_id = ep.provider_id)
-  and exists (select 1 from encounter_provider other_ep
-              where other_ep.encounter_id = ep.encounter_id and other_ep.voided = 0
-                and other_ep.provider_id <> ep.provider_id)
-order by ep.date_voided
+select pc.encounter_id, pc.pc_user, pc.pc_time
+from (
+    select ep.encounter_id as encounter_id, ep.voided_by as pc_user, ep.date_voided as pc_time
+    from encounter_provider ep
+    inner join temp_hrc_enc e on e.encounter_id = ep.encounter_id
+    where ep.voided = 1
+      and e.voided = 0
+      and ep.voided_by is not null
+      and ep.date_voided > e.date_created + interval @grace_minutes minute
+      and not exists (select 1 from temp_hrc_excluded_users x where x.user_id = ep.voided_by)
+      and (ep.void_reason is null
+           or (ep.void_reason not regexp 'SL-[0-9]+' and ep.void_reason not like '%merg%'))
+      and not exists (select 1 from encounter_provider same_ep
+                      where same_ep.encounter_id = ep.encounter_id and same_ep.voided = 0
+                        and same_ep.provider_id = ep.provider_id)
+      and exists (select 1 from encounter_provider other_ep
+                  where other_ep.encounter_id = ep.encounter_id and other_ep.voided = 0
+                    and other_ep.provider_id <> ep.provider_id)
+) pc
 on duplicate key update
-  changed_by   = if(values(date_changed) > date_changed, values(changed_by), changed_by),
-  date_changed = if(values(date_changed) > date_changed, values(date_changed), date_changed);
+  changed_by   = if(pc.pc_time > date_changed, pc.pc_user, changed_by),
+  date_changed = if(pc.pc_time > date_changed, pc.pc_time, date_changed);
 
 delete d
 from temp_hrc_details d
