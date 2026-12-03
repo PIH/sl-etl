@@ -390,6 +390,10 @@ select
     c.change_type,
     concept_name(coalesce(o.concept_id, n.concept_id), 'en')     as question,
     concept_name(g.concept_id, 'en')                             as question_group,
+    -- id of the parent obs group, so rows from the same group (e.g. one baby) can be tied together;
+    -- null for ungrouped answers. A form re-save re-creates the group, so the id is not stable
+    -- across an old to new pair.
+    if(g.obs_id is null, null, concat(@partition, '-', g.obs_id)) as obs_group_id,
     case when o.obs_id is null then null
          else coalesce(concept_name(o.value_coded, 'en'),
                        od.name,
