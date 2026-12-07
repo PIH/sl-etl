@@ -15,5 +15,6 @@ referral_from                      varchar(255),
 referral_datetime                  datetime,     
 method_of_transport                varchar(255), 
 disposition                        varchar(255), 
-admission_location                 varchar(255)
+admission_location                 varchar(255),
+triage_color                       varchar(255)  -- SL-1533
 );
