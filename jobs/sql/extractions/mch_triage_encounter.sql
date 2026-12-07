@@ -24,7 +24,8 @@ referral_datetime          datetime,
 method_of_transport        varchar(255),
 disposition                varchar(255),
 admission_location_id      int,
-admission_location         varchar(255)
+admission_location         varchar(255),
+triage_color               varchar(255)  -- SL-1533
 );
 
 insert into temp_mch_triage(patient_id, encounter_id, visit_id, encounter_datetime,
@@ -68,6 +69,7 @@ SET @referral_datetime = concept_from_mapping('PIH','11954');
 SET @method_of_transport = concept_from_mapping('PIH','975');
 SET @disposition = concept_from_mapping('PIH','8620');
 SET @admission_location_id = concept_from_mapping('PIH','8622');
+SET @triage_color = concept_from_mapping('PIH','Triage color classification'); -- SL-1533
 
 UPDATE temp_mch_triage t SET referral_form_received = obs_value_coded_as_boolean_from_temp_using_concept_id(encounter_id, @referral_form_received);
 UPDATE temp_mch_triage t SET referral_from = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @referral_from, @locale);
@@ -76,6 +78,7 @@ UPDATE temp_mch_triage t SET method_of_transport = obs_value_coded_list_from_tem
 UPDATE temp_mch_triage t SET disposition = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @disposition, @locale);
 UPDATE temp_mch_triage t SET admission_location_id = obs_value_text_from_temp_using_concept_id(encounter_id, @admission_location_id);
 UPDATE temp_mch_triage t SET admission_location = location_name(admission_location_id);
+UPDATE temp_mch_triage t SET triage_color = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @triage_color, @locale); -- SL-1533
 
 select
 concat(@partition,"-",encounter_id) as encounter_id,
@@ -93,5 +96,6 @@ referral_from,
 referral_datetime,
 method_of_transport,
 disposition,
-admission_location
+admission_location,
+triage_color
 from temp_mch_triage;
