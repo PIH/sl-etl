@@ -417,7 +417,7 @@ set a.dispensing_status =
     a.refills_remaining =
       CASE
         when a.dispensing_status = 'Dispensed' then
-          CEILING(a.order_quantity_num_refills - ((a.quantity_dispensed - a.order_quantity)/a.order_quantity))
+          CEILING(a.order_quantity_num_refills - ((a.quantity_dispensed - a.order_quantity)/NULLIF(a.order_quantity, 0)))
       END;
 
 -- ---------------------------------------------------------------
