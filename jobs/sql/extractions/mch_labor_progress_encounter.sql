@@ -251,26 +251,22 @@ group by o.encounter_id;
 -- ---------------------------------------------------------------
 -- 5. Fetal heart rates 1-4: numbered per encounter by obs_group_id (unchanged)
 -- ---------------------------------------------------------------
+-- index_asc = 1 + the number of the encounter's fetal heart rate obs before it
+-- (by obs_group_id, a missing group first, then obs_id)
 DROP TEMPORARY TABLE IF EXISTS temp_fhr_index_asc;
 CREATE TEMPORARY TABLE temp_fhr_index_asc
-(
-    SELECT
-            encounter_id,
-            obs_group_id,
-            value_numeric,
-            index_asc
-FROM (SELECT
-            @r:= IF(@u = encounter_id, @r + 1,1) index_asc,
-            encounter_id,
-            obs_group_id,
-            value_numeric,
-            @u:= encounter_id
-      FROM temp_obs AS t,
-                    (SELECT @r:= 1) AS r,
-                    (SELECT @u:= 0) AS u
-      WHERE t.concept_id = @c_fhr
-            ORDER BY encounter_id, obs_group_id ASC
-        ) index_ascending );
+(index_asc int)
+SELECT encounter_id, obs_group_id, obs_id, value_numeric
+FROM temp_obs
+WHERE concept_id = @c_fhr;
+
+UPDATE temp_fhr_index_asc t
+SET t.index_asc =
+    (SELECT count(*) FROM temp_obs c
+     WHERE c.concept_id = @c_fhr
+       AND c.encounter_id = t.encounter_id
+       AND (ifnull(c.obs_group_id, -1) < ifnull(t.obs_group_id, -1)
+            OR (ifnull(c.obs_group_id, -1) = ifnull(t.obs_group_id, -1) AND c.obs_id < t.obs_id))) + 1;
 
 DROP TEMPORARY TABLE IF EXISTS temp_fhr;
 CREATE TEMPORARY TABLE temp_fhr
