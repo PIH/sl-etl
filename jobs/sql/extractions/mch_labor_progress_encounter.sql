@@ -226,21 +226,21 @@ CREATE TEMPORARY TABLE temp_labor_lists
  transfer_out            text);
 INSERT INTO temp_labor_lists
 select o.encounter_id,
-       group_concat(distinct case when o.concept_id = @c_gest_age_source  then concept_name(o.value_coded,'en') end separator ' | '),
-       group_concat(distinct case when o.concept_id = @c_preg_compl       then concept_name(o.value_coded,'en') end separator ' | '),
-       group_concat(distinct case when o.concept_id = @c_membranes_status then concept_name(o.value_coded,'en') end separator ' | '),
-       group_concat(distinct case when o.concept_id = @c_membrane_color   then concept_name(o.value_coded,'en') end separator ' | '),
-       group_concat(distinct case when o.concept_id = @c_meconium         then concept_name(o.value_coded,'en') end separator ' | '),
-       group_concat(distinct case when o.concept_id = @c_uc_status        then concept_name(o.value_coded,'en') end separator ' | '),
-       group_concat(distinct case when o.concept_id = @c_fhr_method       then concept_name(o.value_coded,'en') end separator ' | '),
-       group_concat(distinct case when o.concept_id = @c_induced          then concept_name(o.value_coded,'en') end separator ' | '),
-       group_concat(distinct case when o.concept_id = @c_induction_method then concept_name(o.value_coded,'en') end separator ' | '),
-       group_concat(distinct case when o.concept_id = @c_palpation        then concept_name(o.value_coded,'en') end separator ' | '),
-       group_concat(distinct case when o.concept_id = @c_prev_scar        then concept_name(o.value_coded,'en') end separator ' | '),
-       group_concat(distinct case when o.concept_id = @c_overall_cond     then concept_name(o.value_coded,'en') end separator ' | '),
-       group_concat(distinct case when o.concept_id = @c_disposition      then concept_name(o.value_coded,'en') end separator ' | '),
-       group_concat(distinct case when o.concept_id = @c_transfer_in      then concept_name(o.value_coded,'en') end separator ' | '),
-       group_concat(distinct case when o.concept_id = @c_transfer_out     then concept_name(o.value_coded,'en') end separator ' | ')
+       group_concat(distinct case when o.concept_id = @c_gest_age_source  then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_gest_age_source  then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_preg_compl       then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_preg_compl       then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_membranes_status then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_membranes_status then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_membrane_color   then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_membrane_color   then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_meconium         then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_meconium         then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_uc_status        then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_uc_status        then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_fhr_method       then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_fhr_method       then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_induced          then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_induced          then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_induction_method then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_induction_method then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_palpation        then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_palpation        then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_prev_scar        then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_prev_scar        then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_overall_cond     then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_overall_cond     then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_disposition      then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_disposition      then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_transfer_in      then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_transfer_in      then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_transfer_out     then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_transfer_out     then concept_name(o.value_coded,'en') end separator ' | ')
 from temp_obs o
 where o.concept_id in (@c_gest_age_source, @c_preg_compl, @c_membranes_status, @c_membrane_color,
                        @c_meconium, @c_uc_status, @c_fhr_method, @c_induced, @c_induction_method,
@@ -317,7 +317,7 @@ select p.patient_id,
          inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
          where (it.name = 'c09a1d24-7162-11eb-8aa6-0242ac110002' or it.uuid = 'c09a1d24-7162-11eb-8aa6-0242ac110002')
            and i.voided = 0 and i.patient_id = p.patient_id
-         order by i.preferred desc, i.date_created desc limit 1)
+         order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1)
 from (select distinct patient_id from temp_labor_encs) p;
 
 -- ---------------------------------------------------------------

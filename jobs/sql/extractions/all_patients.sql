@@ -78,7 +78,7 @@ update temp_patients t
 inner join person_name n on n.person_name_id =
 	(select n2.person_name_id from person_name n2
 	where n2.person_id = t.patient_id
-	order by preferred desc, date_created desc limit 1)
+	order by preferred desc, date_created desc, person_name_id desc limit 1)
 set t.name = n.given_name,
 	t.family_name = n.family_name,
 	t.last_modified_name_datetime = COALESCE(date_changed,date_created);
@@ -91,7 +91,7 @@ update temp_patients t
 inner join person_address a on a.person_address_id =
 	(select a2.person_address_id from person_address a2
 	where a2.person_id = t.patient_id
-	order by preferred desc, date_created desc limit 1)
+	order by preferred desc, date_created desc, person_address_id desc limit 1)
 set t.country = a.country,
 	t.chiefdom = a.state_province,
 	t.village = a.city_village,
