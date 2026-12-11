@@ -603,7 +603,7 @@ set t.user_entered       = u.user_name,
 	                        and pp.voided = 0
 	                        and date(pp.date_enrolled) <= date(t.encounter_datetime)
 	                        and (date(pp.date_completed) >= date(t.encounter_datetime) or pp.date_completed is null)
-	                        order by pp.date_enrolled desc limit 1),
+	                        order by pp.date_enrolled desc, pp.patient_program_id desc limit 1),
 	t.provider           = provider(t.encounter_id);
 
 -- obs level columns
@@ -684,13 +684,13 @@ SELECT
     max(case when concept_id = @cardiac_surg_sched_c    then concept_name(value_coded, @locale) end) "cardiac_surgery_scheduled",
     max(case when concept_id = @cardiac_surg_type_c     then concept_name(value_coded, @locale) end) "type_cardiac_surgery",
     max(case when concept_id = @referred_to_surg_hf_c  then concept_name(value_coded, @locale) end) "referred_to_surgery_for_heart_failure",
-    group_concat(distinct case when concept_id = @reason_no_hydroxyurea_c then concept_name(value_coded, @locale) end separator ' | ') "reason_no_hydroxyurea",
+    group_concat(distinct case when concept_id = @reason_no_hydroxyurea_c then concept_name(value_coded, @locale) end order by case when concept_id = @reason_no_hydroxyurea_c then concept_name(value_coded, @locale) end separator ' | ') "reason_no_hydroxyurea",
     max(case when concept_id = @transfer_site_c         then concept_name(value_coded, @locale) end) "transfer_site",
-    group_concat(distinct case when concept_id = @referred_from_c       then concept_name(value_coded, @locale) end separator ' | ') "referred_from",
-    group_concat(distinct case when concept_id = @social_support_type_c then concept_name(value_coded, @locale) end separator ' | ') "social_support_type",
-    group_concat(distinct case when concept_id = @comorbidities_c       then concept_name(value_coded, @locale) end separator ' | ') "comorbidities",
-    group_concat(distinct case when concept_id = @dm_complications_c    then concept_name(value_coded, @locale) end separator ' | ') "diabetes_complications",
-    group_concat(distinct case when concept_id = @sc_complications_c    then concept_name(value_coded, @locale) end separator ' | ') "sickle_cell_complications",
+    group_concat(distinct case when concept_id = @referred_from_c       then concept_name(value_coded, @locale) end order by case when concept_id = @referred_from_c       then concept_name(value_coded, @locale) end separator ' | ') "referred_from",
+    group_concat(distinct case when concept_id = @social_support_type_c then concept_name(value_coded, @locale) end order by case when concept_id = @social_support_type_c then concept_name(value_coded, @locale) end separator ' | ') "social_support_type",
+    group_concat(distinct case when concept_id = @comorbidities_c       then concept_name(value_coded, @locale) end order by case when concept_id = @comorbidities_c       then concept_name(value_coded, @locale) end separator ' | ') "comorbidities",
+    group_concat(distinct case when concept_id = @dm_complications_c    then concept_name(value_coded, @locale) end order by case when concept_id = @dm_complications_c    then concept_name(value_coded, @locale) end separator ' | ') "diabetes_complications",
+    group_concat(distinct case when concept_id = @sc_complications_c    then concept_name(value_coded, @locale) end order by case when concept_id = @sc_complications_c    then concept_name(value_coded, @locale) end separator ' | ') "sickle_cell_complications",
     max(case when concept_id = @disposition_c           then concept_name(value_coded, @locale) end) "disposition_raw",
     max(case when concept_id = @bmi_c                   then concept_name(value_coded, @locale) end) "bmi_raw",
     max(case when concept_id = @htn_stage_c             then concept_name(value_coded, @locale) end) "hypertension_stage_raw",
@@ -896,7 +896,7 @@ SET referred_from          = replace(replace(referred_from, 'Hospitalized', 'Inp
 -- ============================================================
 update temp_ncd t
 set risk_factors = (
-	select group_concat(concept_name(concept_id,@locale) SEPARATOR '|') from temp_obs o
+	select group_concat(concept_name(concept_id,@locale) order by o.obs_id SEPARATOR '|') from temp_obs o
 	where o.encounter_id = t.encounter_id
 	and value_coded = @yes_concept
 	and obs_group_id is null
@@ -912,12 +912,12 @@ set diabetes_type =
 	where o.encounter_id = t.encounter_id
 	and o.concept_id = @dx
 	 and o.value_coded IN (@type_1_dm,@type_2_dm,@gest_dm,@unspec_dm)
-	ORDER BY FIELD(o.value_coded,@unspec_dm)
+	ORDER BY FIELD(o.value_coded,@unspec_dm), o.obs_id
 	limit 1);
 
 update temp_ncd t
 set lung_disease_type = 
-	(select GROUP_CONCAT(concept_name(o.value_coded,@locale) separator ' | ')
+	(select GROUP_CONCAT(concept_name(o.value_coded,@locale) order by o.obs_id separator ' | ')
 	from temp_obs o 
 	where o.encounter_id = t.encounter_id
 	and o.concept_id = @dx
@@ -1046,15 +1046,15 @@ INSERT INTO temp_ncd_groups
 SELECT obs_group_id,
     max(case when concept_id = @hosp_days_c      then value_numeric end),
     max(case when concept_id = @hosp_discharge_c then value_datetime end),
-    group_concat(distinct case when concept_id = @hosp_dx_c      then concept_name(value_coded, @locale) end separator ' | '),
-    group_concat(distinct case when concept_id = @hosp_outcome_c then concept_name(value_coded, @locale) end separator ' | '),
-    group_concat(distinct case when concept_id = @control_c      then concept_name(value_coded, @locale) end separator ' | '),
-    group_concat(distinct case when concept_id = @hepb_tx_c      then concept_name(value_coded, @locale) end separator ' | '),
-    group_concat(distinct case when concept_id = @ace_list_c     then concept_name(value_coded, @locale) end separator ' | '),
-    group_concat(distinct case when concept_id = @limitation_c   then concept_name(value_coded, @locale) end separator ' | '),
+    group_concat(distinct case when concept_id = @hosp_dx_c      then concept_name(value_coded, @locale) end order by case when concept_id = @hosp_dx_c      then concept_name(value_coded, @locale) end separator ' | '),
+    group_concat(distinct case when concept_id = @hosp_outcome_c then concept_name(value_coded, @locale) end order by case when concept_id = @hosp_outcome_c then concept_name(value_coded, @locale) end separator ' | '),
+    group_concat(distinct case when concept_id = @control_c      then concept_name(value_coded, @locale) end order by case when concept_id = @control_c      then concept_name(value_coded, @locale) end separator ' | '),
+    group_concat(distinct case when concept_id = @hepb_tx_c      then concept_name(value_coded, @locale) end order by case when concept_id = @hepb_tx_c      then concept_name(value_coded, @locale) end separator ' | '),
+    group_concat(distinct case when concept_id = @ace_list_c     then concept_name(value_coded, @locale) end order by case when concept_id = @ace_list_c     then concept_name(value_coded, @locale) end separator ' | '),
+    group_concat(distinct case when concept_id = @limitation_c   then concept_name(value_coded, @locale) end order by case when concept_id = @limitation_c   then concept_name(value_coded, @locale) end separator ' | '),
     max(case when concept_id = @onset_date_c     then value_datetime end),
     max(case when concept_id = @echo_date_c      then value_datetime end),
-    group_concat(distinct case when concept_id = @echo_options_c then concept_name(value_coded, @locale) end separator ' | '),
+    group_concat(distinct case when concept_id = @echo_options_c then concept_name(value_coded, @locale) end order by case when concept_id = @echo_options_c then concept_name(value_coded, @locale) end separator ' | '),
     max(case when concept_id = @echo_comment_c   then value_text end)
 FROM temp_obs
 WHERE obs_group_id IS NOT NULL
@@ -1220,7 +1220,7 @@ SET t.lab_order_hba1c= o.lab_order_hba1c;
 -- lab tests
 update temp_ncd t
 set lab_tests_ordered = 
-	(select GROUP_CONCAT(concept_name(o.concept_id,@locale) SEPARATOR '|')
+	(select GROUP_CONCAT(concept_name(o.concept_id,@locale) order by o.order_id SEPARATOR '|')
 	from orders o
 	where o.encounter_id = t.encounter_id 
 	and voided = 0

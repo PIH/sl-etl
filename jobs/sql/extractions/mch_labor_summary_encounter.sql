@@ -176,7 +176,7 @@ set @episiotomy = concept_from_mapping('CIEL','5577');
 set @suture = concept_from_mapping('CIEL','164157');
 UPDATE temp_labor_encs t
 inner join 
-	(select  o.encounter_id, group_concat(distinct concept_name(o.value_coded, @locale) separator ' | ') "perineal_tear_procedure"
+	(select  o.encounter_id, group_concat(distinct concept_name(o.value_coded, @locale) order by concept_name(o.value_coded, @locale) separator ' | ') "perineal_tear_procedure"
 	from temp_obs o 
 	where o.concept_id = @perineal_tear_procedure 
 	and o.value_coded in (@episiotomy, @suture)

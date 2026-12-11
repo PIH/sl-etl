@@ -129,18 +129,18 @@ INSERT INTO temp_baby
  fetal_presentation_other, delivery_method, baby_uuid, birth_order)
 select o.obs_group_id,
        max(case when o.concept_id = @c_birthdate        then o.value_datetime end),
-       group_concat(distinct case when o.concept_id = @c_outcome then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_outcome then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_outcome then concept_name(o.value_coded,'en') end separator ' | '),
        max(case when o.concept_id = @c_pre_delivery_fhr then o.value_coded end),
-       group_concat(distinct case when o.concept_id = @c_sex then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_sex then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_sex then concept_name(o.value_coded,'en') end separator ' | '),
        max(case when o.concept_id = @c_birth_weight     then o.value_numeric end),
        max(case when o.concept_id = @c_birth_length     then o.value_numeric end),
        max(case when o.concept_id = @c_head_circ        then o.value_numeric end),
        max(case when o.concept_id = @c_apgar_1          then o.value_numeric end),
        max(case when o.concept_id = @c_apgar_5          then o.value_numeric end),
        max(case when o.concept_id = @c_apgar_10         then o.value_numeric end),
-       group_concat(distinct case when o.concept_id = @c_fetal_presentation then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_fetal_presentation then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_fetal_presentation then concept_name(o.value_coded,'en') end separator ' | '),
        max(case when o.concept_id = @c_presentation_other then o.value_text end),
-       group_concat(distinct case when o.concept_id = @c_delivery_method    then concept_name(o.value_coded,'en') end separator ' | '),
+       group_concat(distinct case when o.concept_id = @c_delivery_method    then concept_name(o.value_coded,'en') end order by case when o.concept_id = @c_delivery_method    then concept_name(o.value_coded,'en') end separator ' | '),
        max(case when o.concept_id = @c_baby_uuid        then o.comments end),
        -- hidden obs the form stores on each newborn group to keep birth order (1, 2, 3)
        max(case when o.concept_id = @c_birth_order      then coalesce(o.value_numeric, o.value_text) end)
@@ -166,7 +166,7 @@ select p.patient_id,
          inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
          where (it.name = 'c09a1d24-7162-11eb-8aa6-0242ac110002' or it.uuid = 'c09a1d24-7162-11eb-8aa6-0242ac110002')
            and i.voided = 0 and i.patient_id = p.patient_id
-         order by i.preferred desc, i.date_created desc limit 1)
+         order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1)
 from (select distinct patient_id from temp_encs) p;
 
 drop temporary table if exists temp_dl_baby_emr;
@@ -178,7 +178,7 @@ select p.baby_patient_id,
          inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
          where (it.name = @primary_emr_uuid or it.uuid = @primary_emr_uuid)
            and i.voided = 0 and i.patient_id = p.baby_patient_id
-         order by i.preferred desc, i.date_created desc limit 1)
+         order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1)
 from (select distinct baby_patient_id from temp_baby where baby_patient_id is not null) p;
 
 -- ---------------------------------------------------------------
