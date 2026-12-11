@@ -175,15 +175,15 @@ insert into temp_patient (patient_id, wellbody_emr_id, kgh_emr_id, emr_id, birth
 select x.patient_id,
        (select i.identifier from patient_identifier i
          where i.identifier_type = @identifier_type and i.voided = 0 and i.patient_id = x.patient_id
-         order by i.preferred desc, i.date_created desc limit 1),
+         order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1),
        (select i.identifier from patient_identifier i
          where i.identifier_type = @kgh_identifier_type and i.voided = 0 and i.patient_id = x.patient_id
-         order by i.preferred desc, i.date_created desc limit 1),
+         order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1),
        (select i.identifier from patient_identifier i
          inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
          where (it.name = @primary_id_uuid or it.uuid = @primary_id_uuid)
            and i.voided = 0 and i.patient_id = x.patient_id
-         order by i.preferred desc, i.date_created desc limit 1),
+         order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1),
        p.birthdate,
        x.min1
 from (select patient_id, min(min_dt) as min1 from temp_ae_visit_min group by patient_id) x

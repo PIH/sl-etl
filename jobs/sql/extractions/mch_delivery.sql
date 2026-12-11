@@ -158,26 +158,40 @@ UPDATE mch_delivery_form SET premature_rupture_membranes=answer_exists_in_encoun
 UPDATE mch_delivery_form SET meconium_aspiration=answer_exists_in_encounter_temp(encounter_id,'PIH','12564','PIH','9411');
 UPDATE mch_delivery_form SET exit_date=obs_value_datetime_from_temp(encounter_id,'PIH','3800');
 
-SET @row_number=0;
 drop temporary table if exists temp_mh_diagnosis;
 create temporary table temp_mh_diagnosis
+(row_num int)
 select
        concept_name(value_coded,'en') AS diagnosis,
+       person_id,
+       encounter_id,
        obs_group_id,
-       @row_number:=if((@person_id=person_id) AND (@encounter_id=encounter_id) /*AND (@obs_group_id=obs_group_id)*/, @row_number + 1, 1) row_num,
-       @person_id:=person_id person_id,
-       @encounter_id:=encounter_id encounter_id
-       -- ,@obs_group_id:=obs_group_id
-from   temp_obs 
-where  concept_id = concept_from_mapping('PIH','3064')--  AND person_id=114910
-order by person_id, encounter_id, obs_group_id, date_created asc;
+       date_created,
+       obs_id
+from   temp_obs
+where  concept_id = concept_from_mapping('PIH','3064'); --  AND person_id=114910
+
+-- row_num = 1 + the number of the encounter's rows before it by obs_group_id (a missing group first),
+-- date_created, obs_id; counted against a copy (a temporary table can't be opened twice in one statement)
+drop temporary table if exists temp_mh_diagnosis_order;
+create temporary table temp_mh_diagnosis_order (index (person_id, encounter_id, obs_group_id, date_created, obs_id))
+select person_id, encounter_id, obs_group_id, date_created, obs_id from temp_mh_diagnosis;
+update temp_mh_diagnosis t
+set t.row_num =
+    (select count(*) from temp_mh_diagnosis_order c
+     where c.person_id = t.person_id
+       and c.encounter_id = t.encounter_id
+       and (ifnull(c.obs_group_id, -1) < ifnull(t.obs_group_id, -1)
+            or (ifnull(c.obs_group_id, -1) = ifnull(t.obs_group_id, -1)
+                and (c.date_created < t.date_created
+                     or (c.date_created = t.date_created and c.obs_id < t.obs_id))))) + 1;
 create index temp_mh_diagnosis_idx1 on temp_mh_diagnosis(encounter_id,row_num);
 
 
 update mch_delivery_form e
 set e.primary_diagnosis = (
 	SELECT 
-	group_concat(distinct obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') separator ' | ')	
+	group_concat(distinct obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') order by obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') separator ' | ')	
 	FROM temp_obs
 	WHERE concept_id = concept_from_mapping('PIH','7537')
 	AND value_coded = concept_from_mapping('PIH','7534')
@@ -187,7 +201,7 @@ set e.primary_diagnosis = (
 update mch_delivery_form e
 set e.confirmed_diagnoses = (
 	SELECT 
-	group_concat(distinct obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') separator ' | ')	
+	group_concat(distinct obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') order by obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') separator ' | ')	
 	FROM temp_obs
 	WHERE concept_id = concept_from_mapping('PIH','1379')
 	AND value_coded = concept_from_mapping('PIH','1345')

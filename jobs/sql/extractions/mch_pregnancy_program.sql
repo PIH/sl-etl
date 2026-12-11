@@ -47,7 +47,7 @@ update temp_pregnancy_program p set p.current_state_concept_id = (
     where ps.patient_program_id = p.patient_program_id
     and ps.voided = 0
     and (ps.end_date is null or ps.end_date = p.date_completed)
-    order by ps.start_date desc
+    order by ps.start_date desc, ps.patient_state_id desc
     limit 1
 );
 

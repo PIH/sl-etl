@@ -80,7 +80,7 @@ select x.patient_id,
          inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
          where (it.name = @primary_emr_uuid or it.uuid = @primary_emr_uuid)
            and i.voided = 0 and i.patient_id = x.patient_id
-         order by i.preferred desc, i.date_created desc limit 1)
+         order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1)
 from (select person_id as patient_id from obs
       where voided = 0 and concept_id = @prescription_construct
       union
@@ -417,7 +417,7 @@ set a.dispensing_status =
     a.refills_remaining =
       CASE
         when a.dispensing_status = 'Dispensed' then
-          CEILING(a.order_quantity_num_refills - ((a.quantity_dispensed - a.order_quantity)/a.order_quantity))
+          CEILING(a.order_quantity_num_refills - ((a.quantity_dispensed - a.order_quantity)/NULLIF(a.order_quantity, 0)))
       END;
 
 -- ---------------------------------------------------------------

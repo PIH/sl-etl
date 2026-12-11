@@ -603,7 +603,7 @@ set t.user_entered       = u.user_name,
 	                        and pp.voided = 0
 	                        and date(pp.date_enrolled) <= date(t.encounter_datetime)
 	                        and (date(pp.date_completed) >= date(t.encounter_datetime) or pp.date_completed is null)
-	                        order by pp.date_enrolled desc limit 1),
+	                        order by pp.date_enrolled desc, pp.patient_program_id desc limit 1),
 	t.provider           = provider(t.encounter_id);
 
 -- obs level columns
@@ -684,13 +684,13 @@ SELECT
     max(case when concept_id = @cardiac_surg_sched_c    then concept_name(value_coded, @locale) end) "cardiac_surgery_scheduled",
     max(case when concept_id = @cardiac_surg_type_c     then concept_name(value_coded, @locale) end) "type_cardiac_surgery",
     max(case when concept_id = @referred_to_surg_hf_c  then concept_name(value_coded, @locale) end) "referred_to_surgery_for_heart_failure",
-    group_concat(distinct case when concept_id = @reason_no_hydroxyurea_c then concept_name(value_coded, @locale) end separator ' | ') "reason_no_hydroxyurea",
+    group_concat(distinct case when concept_id = @reason_no_hydroxyurea_c then concept_name(value_coded, @locale) end order by case when concept_id = @reason_no_hydroxyurea_c then concept_name(value_coded, @locale) end separator ' | ') "reason_no_hydroxyurea",
     max(case when concept_id = @transfer_site_c         then concept_name(value_coded, @locale) end) "transfer_site",
-    group_concat(distinct case when concept_id = @referred_from_c       then concept_name(value_coded, @locale) end separator ' | ') "referred_from",
-    group_concat(distinct case when concept_id = @social_support_type_c then concept_name(value_coded, @locale) end separator ' | ') "social_support_type",
-    group_concat(distinct case when concept_id = @comorbidities_c       then concept_name(value_coded, @locale) end separator ' | ') "comorbidities",
-    group_concat(distinct case when concept_id = @dm_complications_c    then concept_name(value_coded, @locale) end separator ' | ') "diabetes_complications",
-    group_concat(distinct case when concept_id = @sc_complications_c    then concept_name(value_coded, @locale) end separator ' | ') "sickle_cell_complications",
+    group_concat(distinct case when concept_id = @referred_from_c       then concept_name(value_coded, @locale) end order by case when concept_id = @referred_from_c       then concept_name(value_coded, @locale) end separator ' | ') "referred_from",
+    group_concat(distinct case when concept_id = @social_support_type_c then concept_name(value_coded, @locale) end order by case when concept_id = @social_support_type_c then concept_name(value_coded, @locale) end separator ' | ') "social_support_type",
+    group_concat(distinct case when concept_id = @comorbidities_c       then concept_name(value_coded, @locale) end order by case when concept_id = @comorbidities_c       then concept_name(value_coded, @locale) end separator ' | ') "comorbidities",
+    group_concat(distinct case when concept_id = @dm_complications_c    then concept_name(value_coded, @locale) end order by case when concept_id = @dm_complications_c    then concept_name(value_coded, @locale) end separator ' | ') "diabetes_complications",
+    group_concat(distinct case when concept_id = @sc_complications_c    then concept_name(value_coded, @locale) end order by case when concept_id = @sc_complications_c    then concept_name(value_coded, @locale) end separator ' | ') "sickle_cell_complications",
     max(case when concept_id = @disposition_c           then concept_name(value_coded, @locale) end) "disposition_raw",
     max(case when concept_id = @bmi_c                   then concept_name(value_coded, @locale) end) "bmi_raw",
     max(case when concept_id = @htn_stage_c             then concept_name(value_coded, @locale) end) "hypertension_stage_raw",
@@ -896,7 +896,7 @@ SET referred_from          = replace(replace(referred_from, 'Hospitalized', 'Inp
 -- ============================================================
 update temp_ncd t
 set risk_factors = (
-	select group_concat(concept_name(concept_id,@locale) SEPARATOR '|') from temp_obs o
+	select group_concat(concept_name(concept_id,@locale) order by o.obs_id SEPARATOR '|') from temp_obs o
 	where o.encounter_id = t.encounter_id
 	and value_coded = @yes_concept
 	and obs_group_id is null
@@ -912,12 +912,12 @@ set diabetes_type =
 	where o.encounter_id = t.encounter_id
 	and o.concept_id = @dx
 	 and o.value_coded IN (@type_1_dm,@type_2_dm,@gest_dm,@unspec_dm)
-	ORDER BY FIELD(o.value_coded,@unspec_dm)
+	ORDER BY FIELD(o.value_coded,@unspec_dm), o.obs_id
 	limit 1);
 
 update temp_ncd t
 set lung_disease_type = 
-	(select GROUP_CONCAT(concept_name(o.value_coded,@locale) separator ' | ')
+	(select GROUP_CONCAT(concept_name(o.value_coded,@locale) order by o.obs_id separator ' | ')
 	from temp_obs o 
 	where o.encounter_id = t.encounter_id
 	and o.concept_id = @dx
@@ -931,6 +931,7 @@ set sickle_cell_type =
 	where o.encounter_id = t.encounter_id
 	and o.concept_id = @dx
 	 and o.value_coded IN (@sickle_cell_trait,@sickle_anemia,@beta_thalassemia,@hemoglobin_c,@other_hemoglobinopathy)
+	order by o.obs_datetime desc, o.obs_id desc
 	limit 1);
 
 -- ============================================================
@@ -960,23 +961,26 @@ WHERE concept_id IN (@hosp_c, @dm_ind_c, @htn_ind_c, @ckd_ind_c, @liver_ind_c, @
    OR (concept_id = @echo_c AND value_coded = @echo_v)
    OR (concept_id = @social_support_type_c AND value_coded = @pih_other);
 
+CREATE INDEX temp_ncd_rank_src_order ON temp_ncd_rank_src(encounter_id, concept_id, pkey, date_created, obs_id);
+
+-- rnk = 1 + the number of obs of the same (encounter, concept, pkey) that come before it in
+-- date_created desc, obs_id desc order
 DROP TEMPORARY TABLE IF EXISTS temp_ncd_latest;
 CREATE TEMPORARY TABLE temp_ncd_latest
-SELECT encounter_id, concept_id, pkey, obs_id, obs_group_id, comments, rnk
-FROM (SELECT
-            @r := IF(@e = encounter_id AND @c = concept_id AND @k = pkey, @r + 1, 1) rnk,
-            @e := encounter_id e_,
-            @c := concept_id c_,
-            @k := pkey k_,
-            encounter_id, concept_id, pkey, obs_id, obs_group_id, comments
-      FROM temp_ncd_rank_src,
-           (SELECT @r := 0) AS r,
-           (SELECT @e := 0) AS e,
-           (SELECT @c := 0) AS c,
-           (SELECT @k := -1) AS k
-      ORDER BY encounter_id, concept_id, pkey, date_created DESC, obs_id DESC
-     ) ranked
-WHERE rnk <= 3;
+(rnk int)
+SELECT encounter_id, concept_id, pkey, obs_id, obs_group_id, date_created, comments
+FROM temp_ncd_rank_src;
+
+UPDATE temp_ncd_latest t
+SET t.rnk =
+    (SELECT count(*) FROM temp_ncd_rank_src c
+     WHERE c.encounter_id = t.encounter_id
+       AND c.concept_id = t.concept_id
+       AND c.pkey = t.pkey
+       AND (c.date_created > t.date_created
+            OR (c.date_created = t.date_created AND c.obs_id > t.obs_id))) + 1;
+
+DELETE FROM temp_ncd_latest WHERE rnk > 3;
 
 -- one row per (encounter, role) with the obs group (or comment) it points to
 DROP TEMPORARY TABLE IF EXISTS temp_ncd_roles;
@@ -1046,15 +1050,15 @@ INSERT INTO temp_ncd_groups
 SELECT obs_group_id,
     max(case when concept_id = @hosp_days_c      then value_numeric end),
     max(case when concept_id = @hosp_discharge_c then value_datetime end),
-    group_concat(distinct case when concept_id = @hosp_dx_c      then concept_name(value_coded, @locale) end separator ' | '),
-    group_concat(distinct case when concept_id = @hosp_outcome_c then concept_name(value_coded, @locale) end separator ' | '),
-    group_concat(distinct case when concept_id = @control_c      then concept_name(value_coded, @locale) end separator ' | '),
-    group_concat(distinct case when concept_id = @hepb_tx_c      then concept_name(value_coded, @locale) end separator ' | '),
-    group_concat(distinct case when concept_id = @ace_list_c     then concept_name(value_coded, @locale) end separator ' | '),
-    group_concat(distinct case when concept_id = @limitation_c   then concept_name(value_coded, @locale) end separator ' | '),
+    group_concat(distinct case when concept_id = @hosp_dx_c      then concept_name(value_coded, @locale) end order by case when concept_id = @hosp_dx_c      then concept_name(value_coded, @locale) end separator ' | '),
+    group_concat(distinct case when concept_id = @hosp_outcome_c then concept_name(value_coded, @locale) end order by case when concept_id = @hosp_outcome_c then concept_name(value_coded, @locale) end separator ' | '),
+    group_concat(distinct case when concept_id = @control_c      then concept_name(value_coded, @locale) end order by case when concept_id = @control_c      then concept_name(value_coded, @locale) end separator ' | '),
+    group_concat(distinct case when concept_id = @hepb_tx_c      then concept_name(value_coded, @locale) end order by case when concept_id = @hepb_tx_c      then concept_name(value_coded, @locale) end separator ' | '),
+    group_concat(distinct case when concept_id = @ace_list_c     then concept_name(value_coded, @locale) end order by case when concept_id = @ace_list_c     then concept_name(value_coded, @locale) end separator ' | '),
+    group_concat(distinct case when concept_id = @limitation_c   then concept_name(value_coded, @locale) end order by case when concept_id = @limitation_c   then concept_name(value_coded, @locale) end separator ' | '),
     max(case when concept_id = @onset_date_c     then value_datetime end),
     max(case when concept_id = @echo_date_c      then value_datetime end),
-    group_concat(distinct case when concept_id = @echo_options_c then concept_name(value_coded, @locale) end separator ' | '),
+    group_concat(distinct case when concept_id = @echo_options_c then concept_name(value_coded, @locale) end order by case when concept_id = @echo_options_c then concept_name(value_coded, @locale) end separator ' | '),
     max(case when concept_id = @echo_comment_c   then value_text end)
 FROM temp_obs
 WHERE obs_group_id IS NOT NULL
@@ -1220,64 +1224,35 @@ SET t.lab_order_hba1c= o.lab_order_hba1c;
 -- lab tests
 update temp_ncd t
 set lab_tests_ordered = 
-	(select GROUP_CONCAT(concept_name(o.concept_id,@locale) SEPARATOR '|')
+	(select GROUP_CONCAT(concept_name(o.concept_id,@locale) order by o.order_id SEPARATOR '|')
 	from orders o
 	where o.encounter_id = t.encounter_id 
 	and voided = 0
 	and o.order_type_id = @testOrder
 	group by encounter_id);
 
--- The ascending/descending indexes are calculated ordering on the encounter date
--- new temp tables are used to build them and then joined into the main temp table.
-### index ascending
-drop temporary table if exists temp_visit_index_asc;
-CREATE TEMPORARY TABLE temp_visit_index_asc
-(
-    SELECT
-            patient_id,
-            encounter_datetime,
-            encounter_id,
-            index_asc
-FROM (SELECT
-            @r:= IF(@u = patient_id, @r + 1,1) index_asc,
-            encounter_datetime,
-            encounter_id,
-            patient_id,
-            @u:= patient_id
-      FROM temp_ncd,
-                    (SELECT @r:= 1) AS r,
-                    (SELECT @u:= 0) AS u
-            ORDER BY patient_id, encounter_datetime ASC, encounter_id ASC
-        ) index_ascending );
-CREATE INDEX tvia_e ON temp_visit_index_asc(encounter_id);
-update temp_ncd t
-inner join temp_visit_index_asc tvia on tvia.encounter_id = t.encounter_id
-set t.index_asc = tvia.index_asc;
+-- The ascending/descending indexes are calculated ordering on the encounter date:
+-- 1 + the number of the patient's encounters that come before it in that order,
+-- counted against a copy (a temporary table can't be opened twice in one statement).
+drop temporary table if exists temp_visit_index_order;
+create temporary table temp_visit_index_order (index (patient_id, encounter_datetime, encounter_id))
+select patient_id, encounter_datetime, encounter_id from temp_ncd;
 
-drop temporary table if exists temp_visit_index_desc;
-CREATE TEMPORARY TABLE temp_visit_index_desc
-(
-    SELECT
-            patient_id,
-            encounter_datetime,
-            encounter_id,
-            index_desc
-FROM (SELECT
-            @r:= IF(@u = patient_id, @r + 1,1) index_desc,
-            encounter_datetime,
-            encounter_id,
-            patient_id,
-            @u:= patient_id
-      FROM temp_ncd,
-                    (SELECT @r:= 1) AS r,
-                    (SELECT @u:= 0) AS u
-            ORDER BY patient_id, encounter_datetime DESC, encounter_id DESC
-        ) index_descending );
-       
- CREATE INDEX tvid_e ON temp_visit_index_desc(encounter_id);      
+### index ascending
 update temp_ncd t
-inner join temp_visit_index_desc tvid on tvid.encounter_id = t.encounter_id
-set t.index_desc = tvid.index_desc;
+set t.index_asc =
+    (select count(*) from temp_visit_index_order c
+     where c.patient_id = t.patient_id
+       and (c.encounter_datetime < t.encounter_datetime
+            or (c.encounter_datetime = t.encounter_datetime and c.encounter_id < t.encounter_id))) + 1;
+
+### index descending
+update temp_ncd t
+set t.index_desc =
+    (select count(*) from temp_visit_index_order c
+     where c.patient_id = t.patient_id
+       and (c.encounter_datetime > t.encounter_datetime
+            or (c.encounter_datetime = t.encounter_datetime and c.encounter_id > t.encounter_id))) + 1;
 
 select
 if(@partition REGEXP '^[0-9]+$' = 1,concat(@partition,'-',patient_id),patient_id) "patient_id",
