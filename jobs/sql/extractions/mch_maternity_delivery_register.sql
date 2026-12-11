@@ -115,17 +115,33 @@ UPDATE mch_maternity_delivery_register SET breastfeeding=obs_value_coded_list_fr
 -- Diagnosis
 SELECT concept_from_mapping('PIH','14391') INTO @prior_visit_diagnosis;
 
-SET @row_number=0;
 drop table if exists temp_mh_initial_diagnosis;
 create temporary table temp_mh_initial_diagnosis
+(row_num int)
 select
        concept_name(value_coded,'en') diagnosis,
-       @row_number:=if((@person_id=person_id) AND (@encounter_id=encounter_id), @row_number + 1, 1) row_num,
-       @person_id:=person_id person_id,
-       @encounter_id:=encounter_id encounter_id
+       person_id,
+       encounter_id,
+       obs_group_id,
+       date_created,
+       obs_id
 from   temp_obs
-where  concept_id = concept_from_mapping('PIH','3064') -- @prior_visit_diagnosis
-order by person_id, encounter_id, obs_group_id, date_created asc;
+where  concept_id = concept_from_mapping('PIH','3064'); -- @prior_visit_diagnosis
+
+-- row_num = 1 + the number of the encounter's rows before it by obs_group_id (a missing group first),
+-- date_created, obs_id; counted against a copy (a temporary table can't be opened twice in one statement)
+drop temporary table if exists temp_mh_initial_diagnosis_order;
+create temporary table temp_mh_initial_diagnosis_order (index (person_id, encounter_id, obs_group_id, date_created, obs_id))
+select person_id, encounter_id, obs_group_id, date_created, obs_id from temp_mh_initial_diagnosis;
+update temp_mh_initial_diagnosis t
+set t.row_num =
+    (select count(*) from temp_mh_initial_diagnosis_order c
+     where c.person_id = t.person_id
+       and c.encounter_id = t.encounter_id
+       and (ifnull(c.obs_group_id, -1) < ifnull(t.obs_group_id, -1)
+            or (ifnull(c.obs_group_id, -1) = ifnull(t.obs_group_id, -1)
+                and (c.date_created < t.date_created
+                     or (c.date_created = t.date_created and c.obs_id < t.obs_id))))) + 1;
 create index temp_mh_initial_diagnosis_idx1 on temp_mh_initial_diagnosis(encounter_id,row_num);
 
 update mch_maternity_delivery_register e
@@ -158,17 +174,33 @@ update mch_maternity_delivery_register e
 set e.final_diagnosis_3 = o.diagnosis
 where o.row_num =6;
 
-SET @row_number=0;
 drop table if exists temp_mh_other_diagnosis;
 create temporary table temp_mh_other_diagnosis
+(row_num int)
 select
        value_text diagnosis,
-       @row_number:=if((@person_id=person_id) AND (@encounter_id=encounter_id), @row_number + 1, 1) row_num,
-       @person_id:=person_id person_id,
-       @encounter_id:=encounter_id encounter_id
+       person_id,
+       encounter_id,
+       obs_group_id,
+       date_created,
+       obs_id
 from   temp_obs
-where  concept_id = concept_from_mapping('PIH','7416')
-order by person_id, encounter_id, obs_group_id, date_created asc;
+where  concept_id = concept_from_mapping('PIH','7416');
+
+-- row_num = 1 + the number of the encounter's rows before it by obs_group_id (a missing group first),
+-- date_created, obs_id; counted against a copy (a temporary table can't be opened twice in one statement)
+drop temporary table if exists temp_mh_other_diagnosis_order;
+create temporary table temp_mh_other_diagnosis_order (index (person_id, encounter_id, obs_group_id, date_created, obs_id))
+select person_id, encounter_id, obs_group_id, date_created, obs_id from temp_mh_other_diagnosis;
+update temp_mh_other_diagnosis t
+set t.row_num =
+    (select count(*) from temp_mh_other_diagnosis_order c
+     where c.person_id = t.person_id
+       and c.encounter_id = t.encounter_id
+       and (ifnull(c.obs_group_id, -1) < ifnull(t.obs_group_id, -1)
+            or (ifnull(c.obs_group_id, -1) = ifnull(t.obs_group_id, -1)
+                and (c.date_created < t.date_created
+                     or (c.date_created = t.date_created and c.obs_id < t.obs_id))))) + 1;
 create index temp_mh_other_diagnosis_idx1 on temp_mh_other_diagnosis(encounter_id,row_num);
 
 update mch_maternity_delivery_register e
