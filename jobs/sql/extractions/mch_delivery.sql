@@ -177,7 +177,7 @@ create index temp_mh_diagnosis_idx1 on temp_mh_diagnosis(encounter_id,row_num);
 update mch_delivery_form e
 set e.primary_diagnosis = (
 	SELECT 
-	group_concat(distinct obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') separator ' | ')	
+	group_concat(distinct obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') order by obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') separator ' | ')	
 	FROM temp_obs
 	WHERE concept_id = concept_from_mapping('PIH','7537')
 	AND value_coded = concept_from_mapping('PIH','7534')
@@ -187,7 +187,7 @@ set e.primary_diagnosis = (
 update mch_delivery_form e
 set e.confirmed_diagnoses = (
 	SELECT 
-	group_concat(distinct obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') separator ' | ')	
+	group_concat(distinct obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') order by obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') separator ' | ')	
 	FROM temp_obs
 	WHERE concept_id = concept_from_mapping('PIH','1379')
 	AND value_coded = concept_from_mapping('PIH','1345')

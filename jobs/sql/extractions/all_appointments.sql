@@ -68,7 +68,7 @@ update temp_appointments a inner join patient_appointment_occurrence o on a.appo
 
 update temp_appointments a
 set a.provider = (
-    select group_concat(distinct provider_name_from_provider_id(p.provider_id) separator ' | ')
+    select group_concat(distinct provider_name_from_provider_id(p.provider_id) order by provider_name_from_provider_id(p.provider_id) separator ' | ')
     from patient_appointment_provider p
     where p.patient_appointment_id = a.appointment_id
     and p.response in ('AWAITING', 'ACCEPTED', 'TENTATIVE')
