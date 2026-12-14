@@ -1,6 +1,8 @@
 # sl-etl
 ETL repository for Partners In Health Sierra Leone
 
+Writing ETL SQL? Read PETL's [SQL performance guide](https://github.com/PIH/petl/tree/master/docs/sql-performance) first.
+
 # Docker image
 
 `partnersinhealth/sl-etl` layers this project's `datasources/`, `jobs/` and `application-docker.yml`
