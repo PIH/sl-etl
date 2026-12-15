@@ -331,6 +331,8 @@ from (
                   where other_ep.encounter_id = ep.encounter_id and other_ep.voided = 0
                     and other_ep.provider_id <> ep.provider_id)
 ) pc
+-- in time order, so of two changes at the same time the lower user id is kept, whatever order rows are read in
+order by pc.pc_time, pc.pc_user
 on duplicate key update
   changed_by   = if(pc.pc_time > date_changed, pc.pc_user, changed_by),
   date_changed = if(pc.pc_time > date_changed, pc.pc_time, date_changed);
