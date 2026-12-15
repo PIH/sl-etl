@@ -1,8 +1,9 @@
 set @partition = '${partitionNum}';
 SELECT encounter_type_id  INTO @mch_reg_enc_type FROM encounter_type et WHERE uuid='9cc89b83-e32f-410a-947d-aeb3bda37571';
 
+-- a temporary table (it was a permanent table in the source database: the DROP removes it)
 DROP TABLE IF EXISTS mch_maternity_delivery_register;
-CREATE TABLE mch_maternity_delivery_register
+CREATE TEMPORARY TABLE mch_maternity_delivery_register
 (
 wellbody_emr_id varchar(50),
 kgh_emr_id varchar(50),
