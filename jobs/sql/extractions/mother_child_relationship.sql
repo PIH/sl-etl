@@ -25,7 +25,8 @@ insert into temp_mc_relation(patient_id,patient_id_mother, creator, datetime_ent
 select person_b, person_a, creator, date_created
 from relationship r
 where relationship in (@mother, @parent)
-and voided = 0;
+and voided = 0
+order by r.relationship_id;
 
 -- delete rows where the "mother" is male
 delete t from temp_mc_relation t 
