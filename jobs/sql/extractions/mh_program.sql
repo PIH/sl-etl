@@ -109,6 +109,7 @@ inner join encounter e on e.patient_id = t.patient_id and e.encounter_type = @en
 	and date(e.encounter_datetime) >= date(t.date_enrolled) and (date(e.encounter_datetime) <= date(t.date_completed) or t.date_completed is null)
 inner join obs o on o.encounter_id  = e.encounter_id and o.voided = 0 
 	and o.concept_id in (@latest_diagnosis) -- , @zlds_score,@whodas_score,@seizures,@medication)
+order by t.patient_program_id, e.encounter_datetime, e.encounter_id, o.obs_id
 ;
 
 drop temporary table if exists temp_obs_dup;
@@ -153,6 +154,7 @@ inner join encounter e on e.patient_id = t.patient_id and e.encounter_type = @en
 	and date(e.encounter_datetime) >= date(t.date_enrolled) and (date(e.encounter_datetime) <= date(t.date_completed) or t.date_completed is null)
 inner join obs o on o.encounter_id  = e.encounter_id and o.voided = 0 
 	and o.concept_id in (@seizures) 
+order by t.patient_program_id, e.encounter_datetime, e.encounter_id, o.obs_id
 ;
 
 drop temporary table if exists temp_obs_dup;
@@ -232,6 +234,7 @@ inner join encounter e on e.patient_id = t.patient_id and e.encounter_type = @en
 inner join obs o on o.encounter_id  = e.encounter_id and o.voided = 0 
 	and o.concept_id in (@medication) 
 group by patient_program_id, encounter_id ,encounter_datetime 	
+order by patient_program_id, encounter_datetime, encounter_id
 ;
 
 drop temporary table if exists temp_obs_dup;
@@ -272,6 +275,7 @@ from temp_mentalhealth_program t
 inner join encounter e on e.patient_id = t.patient_id and e.encounter_type = @encounter_type and e.voided = 0
 	and date(e.encounter_datetime) >= date(t.date_enrolled) and (date(e.encounter_datetime) <= date(t.date_completed) or t.date_completed is null)
 group by patient_program_id, encounter_id, encounter_datetime
+order by patient_program_id, encounter_datetime, encounter_id
 ;
 
 drop temporary table if exists temp_obs_dup;
@@ -316,6 +320,7 @@ inner join encounter e on e.patient_id = t.patient_id and e.encounter_type = @en
 	and date(e.encounter_datetime) >= date(t.date_enrolled) and (date(e.encounter_datetime) <= date(t.date_completed) or t.date_completed is null)
 inner join obs o on o.encounter_id  = e.encounter_id and o.voided = 0 
 	and o.concept_id in (@return_visit_date) 
+order by t.patient_program_id, e.encounter_datetime, e.encounter_id, o.obs_id
 ;
 
 drop temporary table if exists temp_obs_dup;
