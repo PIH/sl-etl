@@ -115,14 +115,20 @@ drop temporary table if exists temp_obs_dup;
 CREATE TEMPORARY TABLE temp_obs_dup
 select * from temp_obs;
 
-create index t_encounter_datetime_index on temp_obs_dup (encounter_datetime);
-create index t_obs_id_temp_id on temp_obs_dup (temp_id);
+create index temp_obs_dup_ppi on temp_obs_dup (patient_program_id, encounter_datetime, temp_id);
+
+drop temporary table if exists temp_obs_pick;
+create temporary table temp_obs_pick (patient_program_id int, temp_id int, index (patient_program_id));
+insert into temp_obs_pick (patient_program_id, temp_id)
+select tmh.patient_program_id,
+	(select temp_id from temp_obs_dup t2
+	where t2.patient_program_id = tmh.patient_program_id
+	order by t2.encounter_datetime desc, t2.temp_id desc limit 1)
+from temp_mentalhealth_program tmh;
 
 update temp_mentalhealth_program tmh
-inner join temp_obs t on t.temp_id =
-	(select temp_id from temp_obs_dup t2 
-	where t2.patient_program_id = tmh.patient_program_id
-  	order by t2.encounter_datetime desc, t2.temp_id desc limit 1)
+inner join temp_obs_pick p on p.patient_program_id = tmh.patient_program_id
+inner join temp_obs t on t.temp_id = p.temp_id
 set tmh.latest_diagnosis = concept_name(t.value_coded,@locale);
 
 -- latest number of seizures (uses the same approach as latest diagnosis above)
@@ -153,34 +159,54 @@ drop temporary table if exists temp_obs_dup;
 CREATE TEMPORARY TABLE temp_obs_dup
 select * from temp_obs;
 
-create index t_encounter_datetime_index on temp_obs_dup (encounter_datetime);
-create index t_obs_id_temp_id on temp_obs_dup (temp_id);
+create index temp_obs_dup_ppi on temp_obs_dup (patient_program_id, encounter_datetime, temp_id);
+
+drop temporary table if exists temp_obs_pick;
+create temporary table temp_obs_pick (patient_program_id int, temp_id int, index (patient_program_id));
+insert into temp_obs_pick (patient_program_id, temp_id)
+select tmh.patient_program_id,
+	(select temp_id from temp_obs_dup t2
+	where t2.patient_program_id = tmh.patient_program_id
+	order by t2.encounter_datetime desc, t2.temp_id desc limit 1)
+from temp_mentalhealth_program tmh;
 
 update temp_mentalhealth_program tmh
-inner join temp_obs t on t.temp_id =
-	(select temp_id from temp_obs_dup t2 
-	where t2.patient_program_id = tmh.patient_program_id
-  	order by t2.encounter_datetime desc, t2.temp_id desc limit 1)
+inner join temp_obs_pick p on p.patient_program_id = tmh.patient_program_id
+inner join temp_obs t on t.temp_id = p.temp_id
 set tmh.latest_seizure_number = t.value_numeric,
 	tmh.latest_seizure_date = date(t.encounter_datetime);
 
 -- previous number of seizures and date (uses the same temp table as the latest score)
 
-update temp_mentalhealth_program tmh
-inner join temp_obs t on t.temp_id =
-	(select temp_id from temp_obs_dup t2 
+drop temporary table if exists temp_obs_pick;
+create temporary table temp_obs_pick (patient_program_id int, temp_id int, index (patient_program_id));
+insert into temp_obs_pick (patient_program_id, temp_id)
+select tmh.patient_program_id,
+	(select temp_id from temp_obs_dup t2
 	where t2.patient_program_id = tmh.patient_program_id
-  	order by t2.encounter_datetime desc, t2.temp_id desc limit 1,1)
+	order by t2.encounter_datetime desc, t2.temp_id desc limit 1,1)
+from temp_mentalhealth_program tmh;
+
+update temp_mentalhealth_program tmh
+inner join temp_obs_pick p on p.patient_program_id = tmh.patient_program_id
+inner join temp_obs t on t.temp_id = p.temp_id
 set tmh.previous_seizure_number = t.value_numeric,
 	tmh.previous_seizure_date =date(t.encounter_datetime);
 
 -- baseline number of seizures and date (uses the same temp table as the latest score)
 
-update temp_mentalhealth_program tmh
-inner join temp_obs t on t.temp_id =
-	(select temp_id from temp_obs_dup t2 
+drop temporary table if exists temp_obs_pick;
+create temporary table temp_obs_pick (patient_program_id int, temp_id int, index (patient_program_id));
+insert into temp_obs_pick (patient_program_id, temp_id)
+select tmh.patient_program_id,
+	(select temp_id from temp_obs_dup t2
 	where t2.patient_program_id = tmh.patient_program_id
-  	order by t2.encounter_datetime asc, t2.temp_id asc limit 1)
+	order by t2.encounter_datetime asc, t2.temp_id asc limit 1)
+from temp_mentalhealth_program tmh;
+
+update temp_mentalhealth_program tmh
+inner join temp_obs_pick p on p.patient_program_id = tmh.patient_program_id
+inner join temp_obs t on t.temp_id = p.temp_id
 set tmh.baseline_seizure_number = t.value_numeric,
 	tmh.baseline_seizure_date = date(t.encounter_datetime);
 
@@ -212,14 +238,20 @@ drop temporary table if exists temp_obs_dup;
 CREATE TEMPORARY TABLE temp_obs_dup
 select * from temp_obs;
 
-create index t_encounter_datetime_index on temp_obs_dup (encounter_datetime);
-create index t_encounter_id_temp_id on temp_obs_dup (temp_id);
+create index temp_obs_dup_ppi on temp_obs_dup (patient_program_id, encounter_datetime, temp_id);
+
+drop temporary table if exists temp_obs_pick;
+create temporary table temp_obs_pick (patient_program_id int, temp_id int, index (patient_program_id));
+insert into temp_obs_pick (patient_program_id, temp_id)
+select tmh.patient_program_id,
+	(select temp_id from temp_obs_dup t2
+	where t2.patient_program_id = tmh.patient_program_id
+	order by t2.encounter_datetime desc, t2.temp_id desc limit 1)
+from temp_mentalhealth_program tmh;
 
 update temp_mentalhealth_program tmh
-inner join temp_obs t on t.temp_id =
-	(select temp_id from temp_obs_dup t2 
-	where t2.patient_program_id = tmh.patient_program_id
-  	order by t2.encounter_datetime desc, t2.temp_id desc limit 1)
+inner join temp_obs_pick p on p.patient_program_id = tmh.patient_program_id
+inner join temp_obs t on t.temp_id = p.temp_id
 set tmh.latest_medication_given = t.medications,
 	tmh.latest_medication_date = date(t.encounter_datetime);
 
@@ -246,14 +278,20 @@ drop temporary table if exists temp_obs_dup;
 CREATE TEMPORARY TABLE temp_obs_dup
 select * from temp_obs;
 
-create index t_encounter_datetime_index on temp_obs_dup (encounter_datetime);
-create index t_obs_id_temp_id on temp_obs_dup (temp_id);
+create index temp_obs_dup_ppi on temp_obs_dup (patient_program_id, encounter_datetime, temp_id);
+
+drop temporary table if exists temp_obs_pick;
+create temporary table temp_obs_pick (patient_program_id int, temp_id int, index (patient_program_id));
+insert into temp_obs_pick (patient_program_id, temp_id)
+select tmh.patient_program_id,
+	(select temp_id from temp_obs_dup t2
+	where t2.patient_program_id = tmh.patient_program_id
+	order by t2.encounter_datetime desc, t2.temp_id desc limit 1)
+from temp_mentalhealth_program tmh;
 
 update temp_mentalhealth_program tmh
-inner join temp_obs t on t.temp_id =
-	(select temp_id from temp_obs_dup t2 
-	where t2.patient_program_id = tmh.patient_program_id
-  	order by t2.encounter_datetime desc, t2.temp_id desc limit 1)
+inner join temp_obs_pick p on p.patient_program_id = tmh.patient_program_id
+inner join temp_obs t on t.temp_id = p.temp_id
 set tmh.last_visit_date = date(t.encounter_datetime);
 
 -- Next Scheduled Visit Date  (uses the same temp table as the latest score)
@@ -284,14 +322,20 @@ drop temporary table if exists temp_obs_dup;
 CREATE TEMPORARY TABLE temp_obs_dup
 select * from temp_obs;
 
-create index t_encounter_datetime_index on temp_obs_dup (encounter_datetime);
-create index t_obs_id_temp_id on temp_obs_dup (temp_id);
+create index temp_obs_dup_ppi on temp_obs_dup (patient_program_id, encounter_datetime, temp_id);
+
+drop temporary table if exists temp_obs_pick;
+create temporary table temp_obs_pick (patient_program_id int, temp_id int, index (patient_program_id));
+insert into temp_obs_pick (patient_program_id, temp_id)
+select tmh.patient_program_id,
+	(select temp_id from temp_obs_dup t2
+	where t2.patient_program_id = tmh.patient_program_id
+	order by t2.encounter_datetime desc, t2.temp_id desc limit 1)
+from temp_mentalhealth_program tmh;
 
 update temp_mentalhealth_program tmh
-inner join temp_obs t on t.temp_id =
-	(select temp_id from temp_obs_dup t2 
-	where t2.patient_program_id = tmh.patient_program_id
-  	order by t2.encounter_datetime desc, t2.temp_id desc limit 1)
+inner join temp_obs_pick p on p.patient_program_id = tmh.patient_program_id
+inner join temp_obs t on t.temp_id = p.temp_id
 set tmh.next_scheduled_visit_date = date(t.value_datetime),
     tmh.patient_came_within_14_days_appt = IF(datediff(now(), tmh.last_visit_date) <= 14, 1, null),
     tmh.three_months_since_latest_return_date = IF(datediff(now(), tmh.last_visit_date) <= 91.2501, null, 1),
