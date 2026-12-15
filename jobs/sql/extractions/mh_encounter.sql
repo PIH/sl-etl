@@ -264,7 +264,7 @@ from
 where e.encounter_type in (@mhIntake, @mhFollowup);
 
 create index temp_mh_patient on temp_mh(patient_id);
-create index temp_mh_encounter_id on temp_mh(encounter_datetime);
+create index temp_mh_encounter_id on temp_mh(encounter_id);
 
 update temp_mh SET user_entered = person_name_of_user(creator);
 update temp_mh SET encounter_location = location_name(location_id);
@@ -283,7 +283,7 @@ set mh_program_id = patient_program_id_from_encounter(patient_id, @mhProgramId, 
 -- obs level columns
 DROP TEMPORARY TABLE IF EXISTS temp_obs;
 create temporary table temp_obs
-select o.obs_id, o.voided, o.obs_group_id, o.encounter_id, o.person_id, o.concept_id, o.value_coded, o.value_numeric,
+select o.obs_id, o.voided, o.obs_group_id, o.encounter_id, o.person_id, o.concept_id, o.value_coded, o.value_numeric, o.value_drug,
        o.value_text,o.value_datetime, o.comments, o.date_created, o.obs_datetime
 from obs o
 inner join temp_mh t on t.encounter_id = o.encounter_id
@@ -409,41 +409,50 @@ update temp_mh set interventions = obs_value_coded_list_from_temp_using_concept_
 
 
 -- diagnoses
+set @diagnosis = concept_from_mapping('PIH','10594');
+set @psych_diagnosis_set = concept_from_mapping('PIH','HUM Psychological diagnosis');
+set @other_diagnosis = concept_from_mapping('PIH','OTHER');
+
+drop temporary table if exists temp_mh_diagnosis;
+create temporary table temp_mh_diagnosis
+(
+ encounter_id       int,
+ diagnosis_1        int,
+ diagnosis_2        int,
+ diagnosis_3        int,
+ diagnosis_4        int,
+ noncoded_obs_id    int,
+ index (encounter_id)
+);
+
+-- a temporary table can be read only once per statement, hence one update per column
+insert into temp_mh_diagnosis (encounter_id)
+select encounter_id from temp_mh;
+
+update temp_mh_diagnosis d set diagnosis_1 =
+  (select o2.value_coded from temp_obs o2 where o2.encounter_id = d.encounter_id and o2.concept_id = @diagnosis
+   and concept_in_set(o2.value_coded, @psych_diagnosis_set) order by o2.obs_id limit 1 offset 0);
+update temp_mh_diagnosis d set diagnosis_2 =
+  (select o2.value_coded from temp_obs o2 where o2.encounter_id = d.encounter_id and o2.concept_id = @diagnosis
+   and concept_in_set(o2.value_coded, @psych_diagnosis_set) order by o2.obs_id limit 1 offset 1);
+update temp_mh_diagnosis d set diagnosis_3 =
+  (select o2.value_coded from temp_obs o2 where o2.encounter_id = d.encounter_id and o2.concept_id = @diagnosis
+   and concept_in_set(o2.value_coded, @psych_diagnosis_set) order by o2.obs_id limit 1 offset 2);
+update temp_mh_diagnosis d set diagnosis_4 =
+  (select o2.value_coded from temp_obs o2 where o2.encounter_id = d.encounter_id and o2.concept_id = @diagnosis
+   and concept_in_set(o2.value_coded, @psych_diagnosis_set) order by o2.obs_id limit 1 offset 3);
+update temp_mh_diagnosis d set noncoded_obs_id =
+  (select o2.obs_id from temp_obs o2 where o2.encounter_id = d.encounter_id and o2.concept_id = @diagnosis
+   and o2.value_coded = @other_diagnosis order by o2.obs_datetime desc, o2.obs_id desc limit 1);
 
 update temp_mh t
-  inner join obs o on o.obs_id = 
-  	(select obs_id from obs o2 where o2.encounter_id = t.encounter_id and o2.voided = 0 and o2.concept_id = concept_from_mapping('PIH','10594') 
-     and concept_in_set(o2.value_coded ,concept_from_mapping('PIH','HUM Psychological diagnosis'))
-	 order by o2.obs_id limit 1 offset 0)	
-set diagnosis_1 = concept_name(o.value_coded, @locale);	
-
-update temp_mh t
-  inner join obs o on o.obs_id = 
-  	(select obs_id from obs o2 where o2.encounter_id = t.encounter_id and o2.voided = 0 and o2.concept_id = concept_from_mapping('PIH','10594') 
-     and concept_in_set(o2.value_coded ,concept_from_mapping('PIH','HUM Psychological diagnosis'))
-	 order by o2.obs_id limit 1 offset 1)	
-set diagnosis_2 = concept_name(o.value_coded, @locale);	
-
-update temp_mh t
-  inner join obs o on o.obs_id = 
-  	(select obs_id from obs o2 where o2.encounter_id = t.encounter_id and o2.encounter_id = t.encounter_id and o2.voided = 0 and o2.concept_id = concept_from_mapping('PIH','10594') 
-     and concept_in_set(o2.value_coded ,concept_from_mapping('PIH','HUM Psychological diagnosis'))
-	 order by o2.obs_id limit 1 offset 2)	
-set diagnosis_3 = concept_name(o.value_coded, @locale);	
-
-update temp_mh t
-  inner join obs o on o.obs_id = 
-  	(select obs_id from obs o2 where o2.encounter_id = t.encounter_id and o2.voided = 0 and o2.concept_id = concept_from_mapping('PIH','10594') 
-     and concept_in_set(o2.value_coded ,concept_from_mapping('PIH','HUM Psychological diagnosis'))
-	 order by o2.obs_id limit 1 offset 3)	
-set diagnosis_4 = concept_name(o.value_coded, @locale);	
-
-update temp_mh t
-  inner join obs o on o.obs_id = 
-  	(select obs_id from obs o2 where o2.encounter_id = t.encounter_id and o2.voided = 0 and o2.concept_id = concept_from_mapping('PIH','10594') 
-     and o2.value_coded = concept_from_mapping('PIH','OTHER')
-	 order by o2.obs_datetime desc, o2.obs_id desc limit 1)
-set noncoded_diagnosis = o.comments ;	
+inner join temp_mh_diagnosis d on d.encounter_id = t.encounter_id
+left outer join temp_obs o on o.obs_id = d.noncoded_obs_id
+set t.diagnosis_1 = concept_name(d.diagnosis_1, @locale),
+    t.diagnosis_2 = concept_name(d.diagnosis_2, @locale),
+    t.diagnosis_3 = concept_name(d.diagnosis_3, @locale),
+    t.diagnosis_4 = concept_name(d.diagnosis_4, @locale),
+    t.noncoded_diagnosis = o.comments;
 
 -- improvement
 set @seizure_frequency = concept_from_mapping('PIH','6797');
@@ -463,221 +472,188 @@ set @duration = concept_from_mapping('CIEL','159368');
 set @dur_units = concept_from_mapping('PIH','6412');
 set @route = concept_from_mapping('PIH','12651');
 
+-- each encounter's latest obs group per drug answer (as obs_group_id_with_drug_answer), and its values, once
+drop temporary table if exists temp_drug_obs;
+create temporary table temp_drug_obs
+select obs_id, encounter_id, value_drug, obs_group_id, obs_datetime from temp_obs where value_drug is not null;
+create index temp_drug_obs_ed on temp_drug_obs(encounter_id, value_drug, obs_datetime, obs_id);
+create index temp_obs_encs_gc on temp_obs(obs_group_id, concept_id);
+
+drop temporary table if exists temp_drug_values;
+create temporary table temp_drug_values
+(
+ encounter_id int,
+ drug_id      int,
+ obs_group_id int,
+ dose         double,
+ dose_units   text,
+ freq         text,
+ duration     double,
+ dur_units    text,
+ route        text,
+ index (encounter_id, drug_id)
+);
+
+insert into temp_drug_values (encounter_id, drug_id, obs_group_id)
+select d.encounter_id, d.value_drug,
+       (select o.obs_group_id from temp_drug_obs o
+        where o.encounter_id = d.encounter_id and o.value_drug = d.value_drug
+        order by o.obs_datetime desc, o.obs_id desc limit 1)
+from (select distinct encounter_id, value_drug from temp_obs where value_drug is not null) d;
+
+update temp_drug_values v set dose =
+  (select o.value_numeric from temp_obs o where o.obs_group_id = v.obs_group_id and o.concept_id = @qty
+   order by o.obs_datetime desc, o.obs_id desc limit 1);
+update temp_drug_values v set dose_units =
+  (select group_concat(distinct concept_name(o.value_coded, @locale) order by concept_name(o.value_coded, @locale) separator ' | ')
+   from temp_obs o where o.obs_group_id = v.obs_group_id and o.concept_id = @dose_units);
+update temp_drug_values v set freq =
+  (select group_concat(distinct concept_name(o.value_coded, @locale) order by concept_name(o.value_coded, @locale) separator ' | ')
+   from temp_obs o where o.obs_group_id = v.obs_group_id and o.concept_id = @freq);
+update temp_drug_values v set duration =
+  (select o.value_numeric from temp_obs o where o.obs_group_id = v.obs_group_id and o.concept_id = @duration
+   order by o.obs_datetime desc, o.obs_id desc limit 1);
+update temp_drug_values v set dur_units =
+  (select group_concat(distinct concept_name(o.value_coded, @locale) order by concept_name(o.value_coded, @locale) separator ' | ')
+   from temp_obs o where o.obs_group_id = v.obs_group_id and o.concept_id = @dur_units);
+update temp_drug_values v set route =
+  (select group_concat(distinct concept_name(o.value_coded, @locale) order by concept_name(o.value_coded, @locale) separator ' | ')
+   from temp_obs o where o.obs_group_id = v.obs_group_id and o.concept_id = @route);
+
 set @drug_id = drugId('6a2a96d1-c01f-48d3-b3b9-2741bce4e064');
-update temp_mh set chlorpromazine_hydrochloride_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set chlorpromazine_hydrochloride_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set chlorpromazine_hydrochloride_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set chlorpromazine_hydrochloride_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set chlorpromazine_hydrochloride_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set chlorpromazine_hydrochloride_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.chlorpromazine_hydrochloride_tab_dose = v.dose, t.chlorpromazine_hydrochloride_tab_dose_units = v.dose_units, t.chlorpromazine_hydrochloride_tab_freq = v.freq,
+    t.chlorpromazine_hydrochloride_tab_duration = v.duration, t.chlorpromazine_hydrochloride_tab_dur_units = v.dur_units, t.chlorpromazine_hydrochloride_tab_route = v.route;
 
 set @drug_id = drugId('526d37fd-d378-441d-8af4-423a46447cbc');
-update temp_mh set chlorpromazine_hydrochloride_sol_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set chlorpromazine_hydrochloride_sol_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set chlorpromazine_hydrochloride_sol_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set chlorpromazine_hydrochloride_sol_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set chlorpromazine_hydrochloride_sol_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set chlorpromazine_hydrochloride_sol_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.chlorpromazine_hydrochloride_sol_dose = v.dose, t.chlorpromazine_hydrochloride_sol_dose_units = v.dose_units, t.chlorpromazine_hydrochloride_sol_freq = v.freq,
+    t.chlorpromazine_hydrochloride_sol_duration = v.duration, t.chlorpromazine_hydrochloride_sol_dur_units = v.dur_units, t.chlorpromazine_hydrochloride_sol_route = v.route;
 
 set @drug_id = drugId('671d7b24-6266-4af5-a998-4997f2cd6d48');
-update temp_mh set haloperidol_oily_sol_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set haloperidol_oily_sol_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set haloperidol_oily_sol_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set haloperidol_oily_sol_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set haloperidol_oily_sol_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set haloperidol_oily_sol_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.haloperidol_oily_sol_dose = v.dose, t.haloperidol_oily_sol_dose_units = v.dose_units, t.haloperidol_oily_sol_freq = v.freq,
+    t.haloperidol_oily_sol_duration = v.duration, t.haloperidol_oily_sol_dur_units = v.dur_units, t.haloperidol_oily_sol_route = v.route;
 
 set @drug_id = drugId('23f2d94b-3072-4e86-b737-d5ccded81bc0');
-update temp_mh set haloperidol_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set haloperidol_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set haloperidol_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set haloperidol_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set haloperidol_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set haloperidol_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.haloperidol_tab_dose = v.dose, t.haloperidol_tab_dose_units = v.dose_units, t.haloperidol_tab_freq = v.freq,
+    t.haloperidol_tab_duration = v.duration, t.haloperidol_tab_dur_units = v.dur_units, t.haloperidol_tab_route = v.route;
 
 set @drug_id = drugId('a8541367-1eb0-4144-9cc7-41a909902d5d');
-update temp_mh set haloperidol_sol_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set haloperidol_sol_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set haloperidol_sol_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set haloperidol_sol_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set haloperidol_sol_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set haloperidol_sol_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.haloperidol_sol_dose = v.dose, t.haloperidol_sol_dose_units = v.dose_units, t.haloperidol_sol_freq = v.freq,
+    t.haloperidol_sol_duration = v.duration, t.haloperidol_sol_dur_units = v.dur_units, t.haloperidol_sol_route = v.route;
 
 set @drug_id = drugId('fd58488b-b6ee-4a73-bf77-ab1eb44ec0b7');
-update temp_mh set fluphenazine_oily_sol_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set fluphenazine_oily_sol_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set fluphenazine_oily_sol_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set fluphenazine_oily_sol_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set fluphenazine_oily_sol_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set fluphenazine_oily_sol_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.fluphenazine_oily_sol_dose = v.dose, t.fluphenazine_oily_sol_dose_units = v.dose_units, t.fluphenazine_oily_sol_freq = v.freq,
+    t.fluphenazine_oily_sol_duration = v.duration, t.fluphenazine_oily_sol_dur_units = v.dur_units, t.fluphenazine_oily_sol_route = v.route;
 
 set @drug_id = drugId('e371d811-d32c-4f6e-8493-2fa667b7b44c');
-update temp_mh set carbamazepine_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set carbamazepine_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set carbamazepine_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set carbamazepine_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set carbamazepine_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set carbamazepine_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.carbamazepine_tab_dose = v.dose, t.carbamazepine_tab_dose_units = v.dose_units, t.carbamazepine_tab_freq = v.freq,
+    t.carbamazepine_tab_duration = v.duration, t.carbamazepine_tab_dur_units = v.dur_units, t.carbamazepine_tab_route = v.route;
 
 set @drug_id = drugId('09b9f018-6aa5-4bcf-9292-d74e07707591');
-update temp_mh set sodium_valproate_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set sodium_valproate_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set sodium_valproate_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set sodium_valproate_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set sodium_valproate_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set sodium_valproate_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.sodium_valproate_tab_dose = v.dose, t.sodium_valproate_tab_dose_units = v.dose_units, t.sodium_valproate_tab_freq = v.freq,
+    t.sodium_valproate_tab_duration = v.duration, t.sodium_valproate_tab_dur_units = v.dur_units, t.sodium_valproate_tab_route = v.route;
 
 set @drug_id = drugId('355b9a8a-6e4e-4db8-a2cd-64f61456ef53');
-update temp_mh set sodium_valproate_sol_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set sodium_valproate_sol_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set sodium_valproate_sol_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set sodium_valproate_sol_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set sodium_valproate_sol_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set sodium_valproate_sol_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.sodium_valproate_sol_dose = v.dose, t.sodium_valproate_sol_dose_units = v.dose_units, t.sodium_valproate_sol_freq = v.freq,
+    t.sodium_valproate_sol_duration = v.duration, t.sodium_valproate_sol_dur_units = v.dur_units, t.sodium_valproate_sol_route = v.route;
 
 set @drug_id = drugId('bb5094d6-efdd-458e-ab4e-f9916cd904ab');
-update temp_mh set risperidone_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set risperidone_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set risperidone_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set risperidone_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set risperidone_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set risperidone_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.risperidone_tab_dose = v.dose, t.risperidone_tab_dose_units = v.dose_units, t.risperidone_tab_freq = v.freq,
+    t.risperidone_tab_duration = v.duration, t.risperidone_tab_dur_units = v.dur_units, t.risperidone_tab_route = v.route;
 
 set @drug_id = drugId('7f7178bd-a1f8-44dd-85a9-02e49065e56b');
-update temp_mh set fluoxetine_hydrochloride_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set fluoxetine_hydrochloride_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set fluoxetine_hydrochloride_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set fluoxetine_hydrochloride_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set fluoxetine_hydrochloride_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set fluoxetine_hydrochloride_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.fluoxetine_hydrochloride_tab_dose = v.dose, t.fluoxetine_hydrochloride_tab_dose_units = v.dose_units, t.fluoxetine_hydrochloride_tab_freq = v.freq,
+    t.fluoxetine_hydrochloride_tab_duration = v.duration, t.fluoxetine_hydrochloride_tab_dur_units = v.dur_units, t.fluoxetine_hydrochloride_tab_route = v.route;
 
 set @drug_id = drugId('9c9f85ed-945a-4701-9c4e-1548023e68de');
-update temp_mh set olanzapine_5mg_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set olanzapine_5mg_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set olanzapine_5mg_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set olanzapine_5mg_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set olanzapine_5mg_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set olanzapine_5mg_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.olanzapine_5mg_tab_dose = v.dose, t.olanzapine_5mg_tab_dose_units = v.dose_units, t.olanzapine_5mg_tab_freq = v.freq,
+    t.olanzapine_5mg_tab_duration = v.duration, t.olanzapine_5mg_tab_dur_units = v.dur_units, t.olanzapine_5mg_tab_route = v.route;
 
 set @drug_id = drugId('6192369d-c0fe-4d11-86b9-7765940ae73d');
-update temp_mh set olanzapine_10mg_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set olanzapine_10mg_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set olanzapine_10mg_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set olanzapine_10mg_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set olanzapine_10mg_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set olanzapine_10mg_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.olanzapine_10mg_tab_dose = v.dose, t.olanzapine_10mg_tab_dose_units = v.dose_units, t.olanzapine_10mg_tab_freq = v.freq,
+    t.olanzapine_10mg_tab_duration = v.duration, t.olanzapine_10mg_tab_dur_units = v.dur_units, t.olanzapine_10mg_tab_route = v.route;
 
 set @drug_id = drugId('81694757-3336-4195-ac6b-ea574b9b8597');
-update temp_mh set diphenhydramine_hydrochloride_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set diphenhydramine_hydrochloride_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set diphenhydramine_hydrochloride_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set diphenhydramine_hydrochloride_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set diphenhydramine_hydrochloride_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set diphenhydramine_hydrochloride_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.diphenhydramine_hydrochloride_tab_dose = v.dose, t.diphenhydramine_hydrochloride_tab_dose_units = v.dose_units, t.diphenhydramine_hydrochloride_tab_freq = v.freq,
+    t.diphenhydramine_hydrochloride_tab_duration = v.duration, t.diphenhydramine_hydrochloride_tab_dur_units = v.dur_units, t.diphenhydramine_hydrochloride_tab_route = v.route;
 
 set @drug_id = drugId('b476d417-800f-4e2e-89ec-09de8fd07607');
-update temp_mh set diphenhydramine_hydrochloride_sol_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set diphenhydramine_hydrochloride_sol_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set diphenhydramine_hydrochloride_sol_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set diphenhydramine_hydrochloride_sol_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set diphenhydramine_hydrochloride_sol_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set diphenhydramine_hydrochloride_sol_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.diphenhydramine_hydrochloride_sol_dose = v.dose, t.diphenhydramine_hydrochloride_sol_dose_units = v.dose_units, t.diphenhydramine_hydrochloride_sol_freq = v.freq,
+    t.diphenhydramine_hydrochloride_sol_duration = v.duration, t.diphenhydramine_hydrochloride_sol_dur_units = v.dur_units, t.diphenhydramine_hydrochloride_sol_route = v.route;
 
 set @drug_id = drugId('c6a90f40-fce4-11e9-8f0b-362b9e155667');
-update temp_mh set phenobarbital_30mg_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set phenobarbital_30mg_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set phenobarbital_30mg_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set phenobarbital_30mg_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set phenobarbital_30mg_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set phenobarbital_30mg_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.phenobarbital_30mg_tab_dose = v.dose, t.phenobarbital_30mg_tab_dose_units = v.dose_units, t.phenobarbital_30mg_tab_freq = v.freq,
+    t.phenobarbital_30mg_tab_duration = v.duration, t.phenobarbital_30mg_tab_dur_units = v.dur_units, t.phenobarbital_30mg_tab_route = v.route;
 
 set @drug_id = drugId('9a499fca-699e-4809-8175-732ef43d5c14');
-update temp_mh set phenobarbital_50mg_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set phenobarbital_50mg_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set phenobarbital_50mg_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set phenobarbital_50mg_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set phenobarbital_50mg_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set phenobarbital_50mg_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.phenobarbital_50mg_tab_dose = v.dose, t.phenobarbital_50mg_tab_dose_units = v.dose_units, t.phenobarbital_50mg_tab_freq = v.freq,
+    t.phenobarbital_50mg_tab_duration = v.duration, t.phenobarbital_50mg_tab_dur_units = v.dur_units, t.phenobarbital_50mg_tab_route = v.route;
 
 set @drug_id = drugId('4eb3c71f-b716-4f01-beb7-394cebd6c191');
-update temp_mh set phenobarbital_sol_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set phenobarbital_sol_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set phenobarbital_sol_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set phenobarbital_sol_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set phenobarbital_sol_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set phenobarbital_sol_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.phenobarbital_sol_dose = v.dose, t.phenobarbital_sol_dose_units = v.dose_units, t.phenobarbital_sol_freq = v.freq,
+    t.phenobarbital_sol_duration = v.duration, t.phenobarbital_sol_dur_units = v.dur_units, t.phenobarbital_sol_route = v.route;
 
 set @drug_id = drugId('34dd5905-c28d-4cf8-8ebe-0b83e5093e17');
-update temp_mh set phenytoin_sodium_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set phenytoin_sodium_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set phenytoin_sodium_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set phenytoin_sodium_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set phenytoin_sodium_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set phenytoin_sodium_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.phenytoin_sodium_tab_dose = v.dose, t.phenytoin_sodium_tab_dose_units = v.dose_units, t.phenytoin_sodium_tab_freq = v.freq,
+    t.phenytoin_sodium_tab_duration = v.duration, t.phenytoin_sodium_tab_dur_units = v.dur_units, t.phenytoin_sodium_tab_route = v.route;
 
 set @drug_id = drugId('d8297181-0a3f-48fc-89c5-cc283e5a8d42');
-update temp_mh set phenytoin_sodium_sol_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set phenytoin_sodium_sol_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set phenytoin_sodium_sol_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set phenytoin_sodium_sol_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set phenytoin_sodium_sol_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set phenytoin_sodium_sol_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.phenytoin_sodium_sol_dose = v.dose, t.phenytoin_sodium_sol_dose_units = v.dose_units, t.phenytoin_sodium_sol_freq = v.freq,
+    t.phenytoin_sodium_sol_duration = v.duration, t.phenytoin_sodium_sol_dur_units = v.dur_units, t.phenytoin_sodium_sol_route = v.route;
 
 set @drug_id = drugId('5edb194a-70bf-4fbf-b2ca-4dce586af7f3');
-update temp_mh set amitriptyline_hydrochloride_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set amitriptyline_hydrochloride_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set amitriptyline_hydrochloride_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set amitriptyline_hydrochloride_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set amitriptyline_hydrochloride_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set amitriptyline_hydrochloride_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.amitriptyline_hydrochloride_tab_dose = v.dose, t.amitriptyline_hydrochloride_tab_dose_units = v.dose_units, t.amitriptyline_hydrochloride_tab_freq = v.freq,
+    t.amitriptyline_hydrochloride_tab_duration = v.duration, t.amitriptyline_hydrochloride_tab_dur_units = v.dur_units, t.amitriptyline_hydrochloride_tab_route = v.route;
 
 set @drug_id = drugId('39d7a7ee-b0ff-48e0-a7ca-685688147c8f');
-update temp_mh set diazepam_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set diazepam_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set diazepam_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set diazepam_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set diazepam_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set diazepam_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.diazepam_tab_dose = v.dose, t.diazepam_tab_dose_units = v.dose_units, t.diazepam_tab_freq = v.freq,
+    t.diazepam_tab_duration = v.duration, t.diazepam_tab_dur_units = v.dur_units, t.diazepam_tab_route = v.route;
 
 set @drug_id = drugId('923e3e90-8b5c-4ae6-b17f-b6d547803437');
-update temp_mh set diazepam_sol_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set diazepam_sol_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set diazepam_sol_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set diazepam_sol_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set diazepam_sol_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set diazepam_sol_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.diazepam_sol_dose = v.dose, t.diazepam_sol_dose_units = v.dose_units, t.diazepam_sol_freq = v.freq,
+    t.diazepam_sol_duration = v.duration, t.diazepam_sol_dur_units = v.dur_units, t.diazepam_sol_route = v.route;
 
 set @drug_id = drugId('8893bad4-a63d-4da6-9d10-96f709b20173');
-update temp_mh set trihexyphenidyl_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set trihexyphenidyl_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set trihexyphenidyl_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set trihexyphenidyl_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set trihexyphenidyl_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set trihexyphenidyl_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.trihexyphenidyl_tab_dose = v.dose, t.trihexyphenidyl_tab_dose_units = v.dose_units, t.trihexyphenidyl_tab_freq = v.freq,
+    t.trihexyphenidyl_tab_duration = v.duration, t.trihexyphenidyl_tab_dur_units = v.dur_units, t.trihexyphenidyl_tab_route = v.route;
 
 set @drug_id = drugId('cd09b1b3-ceed-436c-bb57-3e5ca1684c86');
-update temp_mh set mirtazapine_15mg_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set mirtazapine_15mg_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set mirtazapine_15mg_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set mirtazapine_15mg_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set mirtazapine_15mg_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set mirtazapine_15mg_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.mirtazapine_15mg_tab_dose = v.dose, t.mirtazapine_15mg_tab_dose_units = v.dose_units, t.mirtazapine_15mg_tab_freq = v.freq,
+    t.mirtazapine_15mg_tab_duration = v.duration, t.mirtazapine_15mg_tab_dur_units = v.dur_units, t.mirtazapine_15mg_tab_route = v.route;
 
 set @drug_id = drugId('95dbfe7e-68ac-485c-af73-9057cbe591b2');
-update temp_mh set mirtazapine_30mg_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set mirtazapine_30mg_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set mirtazapine_30mg_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set mirtazapine_30mg_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set mirtazapine_30mg_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set mirtazapine_30mg_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.mirtazapine_30mg_tab_dose = v.dose, t.mirtazapine_30mg_tab_dose_units = v.dose_units, t.mirtazapine_30mg_tab_freq = v.freq,
+    t.mirtazapine_30mg_tab_duration = v.duration, t.mirtazapine_30mg_tab_dur_units = v.dur_units, t.mirtazapine_30mg_tab_route = v.route;
 
 set @drug_id = drugId('66ca3d3e-f594-403b-823c-8b6104738b6f');
-update temp_mh set quetiapine_fumarate_tab_dose =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@qty);
-update temp_mh set quetiapine_fumarate_tab_dose_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dose_units ,@locale);
-update temp_mh set quetiapine_fumarate_tab_freq =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@freq,@locale);
-update temp_mh set quetiapine_fumarate_tab_duration =  obs_from_group_id_value_numeric_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@duration);
-update temp_mh set quetiapine_fumarate_tab_dur_units =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@dur_units,@locale);
-update temp_mh set quetiapine_fumarate_tab_route =  obs_from_group_id_value_coded_list_using_concept_id(obs_group_id_with_drug_answer(encounter_id,@drug_id),@route,@locale);
+update temp_mh t inner join temp_drug_values v on v.encounter_id = t.encounter_id and v.drug_id = @drug_id
+set t.quetiapine_fumarate_tab_dose = v.dose, t.quetiapine_fumarate_tab_dose_units = v.dose_units, t.quetiapine_fumarate_tab_freq = v.freq,
+    t.quetiapine_fumarate_tab_duration = v.duration, t.quetiapine_fumarate_tab_dur_units = v.dur_units, t.quetiapine_fumarate_tab_route = v.route;
 
 set @med_comments = concept_from_mapping('PIH','10637');
 update temp_mh set additional_medication_comments = obs_value_text_from_temp_using_concept_id(encounter_id, @med_comments);
