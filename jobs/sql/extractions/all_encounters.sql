@@ -189,8 +189,10 @@ select x.patient_id,
 from (select patient_id, min(min_dt) as min1 from temp_ae_visit_min group by patient_id) x
 left join person p on p.person_id = x.patient_id;
 
+-- if two visits share the earliest datetime, use the lowest visit key (P10)
 update temp_patient p
-inner join temp_ae_visit_min v on v.patient_id = p.patient_id and v.min_dt = p.min1
+inner join (select patient_id, min_dt, min(visit_key) as visit_key
+            from temp_ae_visit_min group by patient_id, min_dt) v on v.patient_id = p.patient_id and v.min_dt = p.min1
 set p.key1 = v.visit_key;
 
 update temp_patient p
