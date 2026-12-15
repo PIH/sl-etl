@@ -66,6 +66,7 @@ where o.voided = 0;
 create index temp_obs_ci1 on temp_obs(obs_id, concept_id);
 create index temp_obs_ci2 on temp_obs(obs_id);
 create index temp_obs_ci3 on temp_obs(obs_group_id,concept_id);
+create index temp_obs_ci4 on temp_obs(encounter_id, concept_id);
 
 DROP TEMPORARY TABLE if exists temp_obs_pac;
 CREATE TEMPORARY TABLE temp_obs_pac

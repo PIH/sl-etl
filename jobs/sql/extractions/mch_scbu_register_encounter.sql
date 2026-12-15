@@ -78,6 +78,8 @@ from obs o
 inner join temp_scbu_encs t on t.encounter_id = o.encounter_id
 where o.voided = 0;
 
+create index temp_obs_ec on temp_obs(encounter_id, concept_id);
+
 UPDATE temp_scbu_encs
 SET chart_patient_number= obs_value_text_from_temp(encounter_id, 'PIH','14396');
 
