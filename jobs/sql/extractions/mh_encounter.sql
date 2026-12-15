@@ -371,6 +371,9 @@ set @other_mental_state_exam_finding = concept_from_mapping('CIEL','163043');
 set @other_presenting_features = concept_from_mapping('PIH','11505');	
 set @past_suicidal_attemp_using_concept_idt = concept_from_mapping('CIEL','129176');	
 set @past_suicidal_ideation = concept_from_mapping('CIEL','165529');	
+-- the concepts these columns used before SL-904 (4d09edb)
+set @presenting_features = concept_from_mapping('PIH','11505');
+set @psychosocial_counseling = concept_from_mapping('PIH','5490');
 
 -- homeless
  update temp_mh set history_of_homelessness = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @history_of_homelessness, @locale);
