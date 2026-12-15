@@ -20,9 +20,13 @@ last_sourced_obs_datapoint_created_on           DATETIME
 INSERT INTO temp_last_created_datapoints_sourced(last_sourced_patient_datapoint_created_on)
 SELECT MAX(date_created) FROM patient WHERE voided = 0;
 
-UPDATE temp_last_created_datapoints_sourced SET last_sourced_encounter_datapoint_created_on =  (SELECT MAX(date_created) FROM encounter WHERE voided = 0);
+## the newest row by id rather than MAX(date_created), which scans the whole table (date_created has no index);
+## OpenMRS sets date_created when it creates a row, so the two agree
+UPDATE temp_last_created_datapoints_sourced SET last_sourced_encounter_datapoint_created_on =
+  (SELECT date_created FROM encounter WHERE voided = 0 ORDER BY encounter_id DESC LIMIT 1);
 
-UPDATE temp_last_created_datapoints_sourced SET last_sourced_obs_datapoint_created_on = (SELECT MAX(date_created) FROM obs WHERE voided = 0);
+UPDATE temp_last_created_datapoints_sourced SET last_sourced_obs_datapoint_created_on =
+  (SELECT date_created FROM obs WHERE voided = 0 ORDER BY obs_id DESC LIMIT 1);
 
 update temp_last_created_datapoints_sourced
 set backup_datetime = global_property_value('percona_backup_date', null);
