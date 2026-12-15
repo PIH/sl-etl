@@ -71,7 +71,8 @@ SELECT
 FROM
     orders o
 WHERE o.order_type_id =@testOrder
-      AND order_action = 'NEW';
+      AND order_action = 'NEW'
+      AND o.voided = 0;
 
 create index temp_report_oei on temp_report(order_encounter_id);
 
