@@ -306,7 +306,7 @@ CREATE TEMPORARY TABLE temp_obs
 	patient_id int(11),
 	encounter_id int(11),
 	encounter_datetime datetime,
-	value_datetime double,
+	value_datetime datetime,
 	PRIMARY KEY (temp_id) );
 
 insert into  temp_obs (patient_program_id, patient_id,encounter_id,encounter_datetime,value_datetime)
