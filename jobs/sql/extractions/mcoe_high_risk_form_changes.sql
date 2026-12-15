@@ -208,9 +208,10 @@ where o.voided = 1
            and o.void_reason not like '%merg%'))
   and not exists (select 1 from obs c where c.obs_group_id = o.obs_id);   -- skip obs-group headers
 
--- 2a. replacement via previous_version
+-- 2a. replacement via previous_version (the latest entered, if an obs was replaced more than once)
 update temp_hrc_voided_obs v
-inner join obs n on n.previous_version = v.obs_id
+inner join (select previous_version, max(obs_id) as obs_id from obs
+            where previous_version is not null group by previous_version) n on n.previous_version = v.obs_id
 set v.successor_obs_id = n.obs_id;
 
 -- 3. answers created after the original entry that are not linked replacements
