@@ -4645,6 +4645,7 @@ BEGIN
     where       o.voided = 0
       and       o.obs_group_id= _obsGroupId
       and       o.concept_id = concept_from_mapping(_source, _term)
+    order by    o.obs_id desc
     limit 1;
 
     RETURN ret;
