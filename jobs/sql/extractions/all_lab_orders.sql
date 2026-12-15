@@ -73,6 +73,8 @@ FROM
 WHERE o.order_type_id =@testOrder
       AND order_action = 'NEW';
 
+create index temp_report_oei on temp_report(order_encounter_id);
+
 -- REMOVE TEST PATIENTS
 DELETE
 FROM temp_report
@@ -119,6 +121,8 @@ WHERE e.encounter_type = @specimenCollEnc
 UPDATE temp_report t
   LEFT OUTER JOIN temp_spec ts ON ts.order_number = t.order_number 
   SET  t.specimen_encounter_id = ts.specimen_encounter_id;
+
+create index temp_report_sei on temp_report(specimen_encounter_id);
 
 
 DROP TABLE IF EXISTS dist_patients;
