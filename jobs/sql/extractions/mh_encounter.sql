@@ -261,7 +261,8 @@ select
     e.location_id
 from
     encounter e
-where e.encounter_type in (@mhIntake, @mhFollowup);
+where e.encounter_type in (@mhIntake, @mhFollowup)
+and e.voided = 0;
 
 create index temp_mh_patient on temp_mh(patient_id);
 create index temp_mh_encounter_id on temp_mh(encounter_id);
