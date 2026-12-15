@@ -51,7 +51,8 @@ o.obs_id,
 'Old'
 from obs o 
 where concept_id =  @dispensing_construct
-AND o.voided = 0;
+AND o.voided = 0
+order by o.obs_id;
 
 create index med_encounter_id on all_medication_dispensing(encounter_id);
 create index med_obs_group on all_medication_dispensing(obs_group_id);
@@ -168,7 +169,8 @@ drug_order_id AS order_id,
 dosing_instructions prescription
 FROM medication_dispense md 
 LEFT OUTER JOIN order_frequency of2 ON of2.order_frequency_id = md.frequency
-where md.status = @complete_status;
+where md.status = @complete_status
+order by md.medication_dispense_id;
 
 -- update location
 update all_medication_dispensing m
