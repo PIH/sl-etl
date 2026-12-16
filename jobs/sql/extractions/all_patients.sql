@@ -122,18 +122,50 @@ set full_address =
     NULLIF(TRIM(district), ''),
     NULLIF(TRIM(country), ''));
 
--- identifiers
-update temp_patients t set wellbody_emr_id = patient_identifier(patient_id,'1a2acce0-7426-11e5-a837-0800200c9a66');
-update temp_patients t set kgh_emr_id = patient_identifier(patient_id, 'c09a1d24-7162-11eb-8aa6-0242ac110002');
-update temp_patients t set sl_national_id = patient_identifier(patient_id, 'eb201574-8abe-4393-9a8a-8d30a48a08ad');
+-- identifiers: the four types' non-voided identifiers read once into an indexed table (P6), then for each
+-- patient the preferred, then latest, as patient_identifier() picks it
 set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
-update temp_patients set emr_id = patient_identifier(patient_id, @primary_emr_uuid);
+select patient_identifier_type_id into @wellbody_id_type from patient_identifier_type where uuid = '1a2acce0-7426-11e5-a837-0800200c9a66';
+select patient_identifier_type_id into @kgh_id_type from patient_identifier_type where uuid = 'c09a1d24-7162-11eb-8aa6-0242ac110002';
+select patient_identifier_type_id into @national_id_type from patient_identifier_type where uuid = 'eb201574-8abe-4393-9a8a-8d30a48a08ad';
+select patient_identifier_type_id into @primary_id_type from patient_identifier_type where uuid = @primary_emr_uuid;
+
+drop temporary table if exists temp_patient_identifiers;
+create temporary table temp_patient_identifiers (index (patient_id, identifier_type, preferred, date_created, patient_identifier_id))
+select patient_id, identifier_type, preferred, date_created, patient_identifier_id, identifier
+from patient_identifier
+where voided = 0
+and identifier_type in (@wellbody_id_type, @kgh_id_type, @national_id_type, @primary_id_type);
+
+update temp_patients t set wellbody_emr_id =
+	(select i.identifier from temp_patient_identifiers i where i.patient_id = t.patient_id and i.identifier_type = @wellbody_id_type
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
+update temp_patients t set kgh_emr_id =
+	(select i.identifier from temp_patient_identifiers i where i.patient_id = t.patient_id and i.identifier_type = @kgh_id_type
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
+update temp_patients t set sl_national_id =
+	(select i.identifier from temp_patient_identifiers i where i.patient_id = t.patient_id and i.identifier_type = @national_id_type
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
+update temp_patients t set emr_id =
+	(select i.identifier from temp_patient_identifiers i where i.patient_id = t.patient_id and i.identifier_type = @primary_id_type
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
 
 select person_attribute_type_id into @telephone from person_attribute_type where name = 'Telephone Number' ;
 select person_attribute_type_id into @motherName from person_attribute_type where name = 'First Name of Mother' ;
--- person attributes
-update temp_patients t set telephone_number = person_attribute_value(patient_id,'Telephone Number');
-update temp_patients t set mothers_first_name = person_attribute_value(patient_id,'First Name of Mother');
+-- person attributes: read once into an indexed table (P6), then each patient's latest, as person_attribute_value() picks it
+drop temporary table if exists temp_patient_attributes;
+create temporary table temp_patient_attributes (index (person_id, person_attribute_type_id, date_created, person_attribute_id))
+select person_id, person_attribute_type_id, date_created, person_attribute_id, value
+from person_attribute
+where voided = 0
+and person_attribute_type_id in (@telephone, @motherName);
+
+update temp_patients t set telephone_number =
+	(select a.value from temp_patient_attributes a where a.person_id = t.patient_id and a.person_attribute_type_id = @telephone
+	order by a.date_created desc, a.person_attribute_id desc limit 1);
+update temp_patients t set mothers_first_name =
+	(select a.value from temp_patient_attributes a where a.person_id = t.patient_id and a.person_attribute_type_id = @motherName
+	order by a.date_created desc, a.person_attribute_id desc limit 1);
 update temp_patients t
 inner join
 	(select a.person_id, max(COALESCE(a.date_changed,a.date_created)) as last_modified from person_attribute a
@@ -142,8 +174,25 @@ inner join
 	group by a.person_id) la on la.person_id = t.patient_id
 set t.last_modified_attributes_datetime = la.last_modified;
 
--- registration encounter
-update temp_patients t set registration_encounter_id = latestEnc(patient_id,'Patient Registration',null);
+-- registration encounter: each patient's latest (by encounter_datetime, then encounter_id), as latestEnc() picks it,
+-- found in one grouped pass (P6)
+drop temporary table if exists temp_reg_latest_datetime;
+create temporary table temp_reg_latest_datetime (patient_id int primary key, encounter_datetime datetime)
+select e.patient_id, max(e.encounter_datetime) as encounter_datetime
+from encounter e
+where e.voided = 0
+and e.encounter_type in (select encounter_type_id from encounter_type where name = 'Patient Registration')
+group by e.patient_id;
+
+update temp_patients t
+inner join
+	(select e.patient_id, max(e.encounter_id) as encounter_id
+	from encounter e
+	inner join temp_reg_latest_datetime l on l.patient_id = e.patient_id and l.encounter_datetime = e.encounter_datetime
+	where e.voided = 0
+	and e.encounter_type in (select encounter_type_id from encounter_type where name = 'Patient Registration')
+	group by e.patient_id) r on r.patient_id = t.patient_id
+set t.registration_encounter_id = r.encounter_id;
 create index temp_patients_pri on temp_patients(registration_encounter_id); 
 
 -- registration encounter fields
