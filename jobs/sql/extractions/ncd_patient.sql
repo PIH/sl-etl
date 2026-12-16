@@ -146,32 +146,95 @@ GROUP BY person_id;
 
 create index temp_mschool_card_pi on temp_mschool_card(person_id);
 
-set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
-INSERT INTO ncd_patient(patient_id, emr_id, 
-current_age, gender, dead, date_of_death, birthdate)
-SELECT DISTINCT patient_id,
-patient_identifier(patient_id, @primary_emr_uuid) AS emr_id,
-current_age_in_years(patient_id),
-gender(patient_id), 
-dead(patient_id),
-death_date(patient_id),
-birthdate(patient_id)
+INSERT INTO ncd_patient(patient_id)
+SELECT DISTINCT patient_id
 FROM temp_encounter;
 
 create index ncd_patient_i1 on ncd_patient(patient_id); 
 
+-- person columns by a join, as current_age_in_years(), gender() (non-voided person only), dead(), death_date() and birthdate() read them
+UPDATE ncd_patient t
+INNER JOIN person p ON p.person_id = t.patient_id
+SET t.current_age = TIMESTAMPDIFF(YEAR, p.birthdate, now()),
+    t.gender = if(p.voided = 0, p.gender, null),
+    t.dead = CASE WHEN p.dead = 1 THEN TRUE ELSE FALSE END,
+    t.date_of_death = p.death_date,
+    t.birthdate = p.birthdate;
+
+-- emr_id: the patients' primary identifiers read once (P6), then each patient's preferred, then latest, as patient_identifier() picks it
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
+set @primary_id_type = (select patient_identifier_type_id from patient_identifier_type where uuid = @primary_emr_uuid);
+drop temporary table if exists temp_patient_identifiers;
+create temporary table temp_patient_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join ncd_patient t on t.patient_id = i.patient_id
+where i.voided = 0
+and i.identifier_type = @primary_id_type;
+UPDATE ncd_patient t SET t.emr_id =
+	(select i.identifier from temp_patient_identifiers i where i.patient_id = t.patient_id
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
+
 -- Patient details columns
+-- each concept's latest obs per patient (by obs_datetime, then obs_id), grouped once (P6), as the last_value_*_from_temp
+-- functions pick it; for coded answers, all the concept's answers in that obs' encounter, named in 'en' as they were
 set @educationlevel = concept_from_mapping('PIH', '1688');
-UPDATE ncd_patient
-SET education_level = last_value_coded_list_from_temp_using_concept_id(patient_id, @educationlevel ,'en');
-
-set @readandwrite = concept_from_mapping('PIH','13736');
-UPDATE ncd_patient
-SET read_and_write = value_coded_as_boolean(latest_obs_from_temp_from_concept_id(patient_id, @readandwrite));
-
 set @referredfrom = concept_from_mapping('PIH', '7454');
-UPDATE ncd_patient
-SET referred_from = last_value_coded_list_from_temp_using_concept_id(patient_id, @referredfrom,'en');
+set @sicklecell = concept_from_mapping('PIH','15143');
+set @hypertensiontype = concept_from_mapping('PIH','11940');
+set @nyha_classification = concept_from_mapping('PIH', '3139');
+set @lung_disease_type = concept_from_mapping('PIH', '14599');
+set @ckd_stage = concept_from_mapping('PIH', '12501');
+set @disposition = concept_from_mapping('PIH','8620');
+SET @hiv_concept = concept_from_mapping('PIH','1169');
+SET @comorbidities_concept = concept_from_mapping('PIH','12976');
+set @readandwrite = concept_from_mapping('PIH','13736');
+set @return_visit_date = concept_from_mapping('PIH','5096');
+set @other_ncd_type = concept_from_mapping('PIH','7416');
+
+drop temporary table if exists temp_latest_obs_datetime;
+create temporary table temp_latest_obs_datetime (person_id int, concept_id int, obs_datetime datetime, primary key (person_id, concept_id))
+select person_id, concept_id, max(obs_datetime) as obs_datetime
+from temp_obs
+where concept_id in (@educationlevel, @referredfrom, @sicklecell, @hypertensiontype, @nyha_classification, @lung_disease_type,
+                     @ckd_stage, @disposition, @hiv_concept, @comorbidities_concept, @readandwrite, @return_visit_date, @other_ncd_type)
+group by person_id, concept_id;
+
+drop temporary table if exists temp_latest_obs;
+create temporary table temp_latest_obs (person_id int, concept_id int, obs_id int, encounter_id int, primary key (person_id, concept_id))
+select o.person_id, o.concept_id, max(o.obs_id) as obs_id
+from temp_obs o
+inner join temp_latest_obs_datetime d on d.person_id = o.person_id and d.concept_id = o.concept_id and d.obs_datetime = o.obs_datetime
+group by o.person_id, o.concept_id;
+
+create index temp_obs_oi on temp_obs(obs_id);
+update temp_latest_obs l
+inner join temp_obs o on o.obs_id = l.obs_id
+set l.encounter_id = o.encounter_id;
+
+drop temporary table if exists temp_latest_coded_list;
+create temporary table temp_latest_coded_list (person_id int, concept_id int, coded_list text, primary key (person_id, concept_id))
+select l.person_id, l.concept_id,
+       group_concat(distinct concept_name(o.value_coded, 'en') order by concept_name(o.value_coded, 'en') separator ' | ') as coded_list
+from temp_latest_obs l
+inner join temp_obs o on o.encounter_id = l.encounter_id and o.concept_id = l.concept_id
+group by l.person_id, l.concept_id;
+
+UPDATE ncd_patient t
+INNER JOIN temp_latest_coded_list l ON l.person_id = t.patient_id AND l.concept_id = @educationlevel
+SET t.education_level = l.coded_list;
+
+-- value_coded_as_boolean(): 1 for PIH:YES, 0 for PIH:NO
+set @yes = concept_from_mapping('PIH','YES');
+set @no = concept_from_mapping('PIH','NO');
+UPDATE ncd_patient t
+INNER JOIN temp_latest_obs l ON l.person_id = t.patient_id AND l.concept_id = @readandwrite
+INNER JOIN temp_obs o ON o.obs_id = l.obs_id
+SET t.read_and_write = CASE o.value_coded WHEN @yes THEN 1 WHEN @no THEN 0 END;
+
+UPDATE ncd_patient t
+INNER JOIN temp_latest_coded_list l ON l.person_id = t.patient_id AND l.concept_id = @referredfrom
+SET t.referred_from = l.coded_list;
 
 -- update referred from to match form
 UPDATE ncd_patient
@@ -179,9 +242,9 @@ set referred_from = replace(referred_from,'Hospitalized','Inpatient Ward');
 UPDATE ncd_patient
 set referred_from =  replace(referred_from,'Primary care clinic','OPD');
 
-set @sicklecell = concept_from_mapping('PIH','15143');
-UPDATE ncd_patient
-SET sickle_cell_confirmatory_test = last_value_coded_list_from_temp_using_concept_id(patient_id, @sicklecell, 'en');
+UPDATE ncd_patient t
+INNER JOIN temp_latest_coded_list l ON l.person_id = t.patient_id AND l.concept_id = @sicklecell
+SET t.sickle_cell_confirmatory_test = l.coded_list;
 
 UPDATE ncd_patient tgt 
 INNER JOIN last_echocardiogram lc ON tgt.patient_id = lc.patient_id
@@ -273,9 +336,9 @@ SET all_conditions =
     NULLIF(IF(sickle_cell=1, 'Sickle Cell',''),''),    
     NULLIF(IF(other_ncd=1, 'Other NCD',''),''));
 
-set @hypertensiontype = concept_from_mapping('PIH','11940');
-UPDATE ncd_patient
-SET hypertension_type = last_value_coded_list_from_temp_using_concept_id(patient_id, @hypertensiontype, 'en');
+UPDATE ncd_patient t
+INNER JOIN temp_latest_coded_list l ON l.person_id = t.patient_id AND l.concept_id = @hypertensiontype
+SET t.hypertension_type = l.coded_list;
 
 
 SET @diabetes_question      = concept_from_mapping('PIH', '3064');
@@ -304,17 +367,17 @@ SET @chd_answer   = concept_from_mapping('PIH', '3131');
 UPDATE ncd_patient
 SET congenital_heart_disease = answerEverExists_from_temp_using_concept_id(patient_id, @chd_question, @chd_answer, NULL);
 
-set @nyha_classification = concept_from_mapping('PIH', '3139');
-UPDATE ncd_patient
-SET nyha_classification = last_value_coded_list_from_temp_using_concept_id(patient_id, @nyha_classification ,'en');
+UPDATE ncd_patient t
+INNER JOIN temp_latest_coded_list l ON l.person_id = t.patient_id AND l.concept_id = @nyha_classification
+SET t.nyha_classification = l.coded_list;
 
-set @lung_disease_type = concept_from_mapping('PIH', '14599');
-UPDATE ncd_patient
-SET lung_disease_type = last_value_coded_list_from_temp_using_concept_id(patient_id, @lung_disease_type,'en');
+UPDATE ncd_patient t
+INNER JOIN temp_latest_coded_list l ON l.person_id = t.patient_id AND l.concept_id = @lung_disease_type
+SET t.lung_disease_type = l.coded_list;
 
-set @ckd_stage = concept_from_mapping('PIH', '12501');
-UPDATE ncd_patient
-SET ckd_stage = last_value_coded_list_from_temp_using_concept_id(patient_id, @ckd_stage, 'en');
+UPDATE ncd_patient t
+INNER JOIN temp_latest_coded_list l ON l.person_id = t.patient_id AND l.concept_id = @ckd_stage
+SET t.ckd_stage = l.coded_list;
 
 SET @sickle_question          = concept_from_mapping('PIH', '3064');
 SET @sickle_ans_ss           = concept_from_mapping('PIH', '7908');
@@ -333,26 +396,41 @@ SET sickle_cell_type =
     ELSE NULL
   END;
 
-UPDATE ncd_patient
-SET next_appointment_date = CAST(last_value_datetime_from_temp(patient_id, 'PIH','5096') AS date); 
+UPDATE ncd_patient t
+INNER JOIN temp_latest_obs l ON l.person_id = t.patient_id AND l.concept_id = @return_visit_date
+INNER JOIN temp_obs o ON o.obs_id = l.obs_id
+SET t.next_appointment_date = CAST(o.value_datetime AS date);
 
-UPDATE ncd_patient
-SET recent_program_id = mostRecentPatientProgramId(patient_id, @ncd_program);
+-- each patient's latest NCD program (by date_enrolled, then patient_program_id), as mostRecentPatientProgramId() picks it
+drop temporary table if exists temp_ncd_program_latest_date;
+create temporary table temp_ncd_program_latest_date (patient_id int primary key, date_enrolled datetime)
+select patient_id, max(date_enrolled) as date_enrolled from patient_program
+where program_id = @ncd_program and voided = 0 group by patient_id;
+UPDATE ncd_patient t
+INNER JOIN
+	(select pp.patient_id, max(pp.patient_program_id) as patient_program_id
+	from patient_program pp
+	inner join temp_ncd_program_latest_date d on d.patient_id = pp.patient_id and d.date_enrolled <=> pp.date_enrolled
+	where pp.program_id = @ncd_program and pp.voided = 0
+	group by pp.patient_id) r on r.patient_id = t.patient_id
+SET t.recent_program_id = r.patient_program_id;
 
-set @disposition = concept_from_mapping('PIH','8620');
-UPDATE ncd_patient tgt 
-SET disposition= last_value_coded_list_from_temp_using_concept_id(patient_id, @disposition ,@locale);
+UPDATE ncd_patient t
+INNER JOIN temp_latest_coded_list l ON l.person_id = t.patient_id AND l.concept_id = @disposition
+SET t.disposition = l.coded_list;
 
-SET @hiv_concept = concept_from_mapping('PIH','1169');
-UPDATE ncd_patient
-SET hiv = last_value_coded_list_from_temp_using_concept_id(patient_id, @hiv_concept, 'en');
+UPDATE ncd_patient t
+INNER JOIN temp_latest_coded_list l ON l.person_id = t.patient_id AND l.concept_id = @hiv_concept
+SET t.hiv = l.coded_list;
 
-SET @comorbidities_concept = concept_from_mapping('PIH','12976');
-UPDATE ncd_patient
-SET comorbidities = last_value_coded_list_from_temp_using_concept_id(patient_id, @comorbidities_concept, 'en');
+UPDATE ncd_patient t
+INNER JOIN temp_latest_coded_list l ON l.person_id = t.patient_id AND l.concept_id = @comorbidities_concept
+SET t.comorbidities = l.coded_list;
 
-UPDATE ncd_patient
-SET other_ncd_type = last_value_text_from_temp(patient_id, 'PIH', '7416');
+UPDATE ncd_patient t
+INNER JOIN temp_latest_obs l ON l.person_id = t.patient_id AND l.concept_id = @other_ncd_type
+INNER JOIN temp_obs o ON o.obs_id = l.obs_id
+SET t.other_ncd_type = o.value_text;
 
 UPDATE ncd_patient tgt 
 INNER JOIN recent_encounter re ON tgt.patient_id = re.patient_id 
@@ -416,7 +494,6 @@ where (DATEDIFF(now(), COALESCE(most_recent_visit_date, date_enrolled)) > 180
 	OR DATEDIFF(now(),COALESCE(next_appointment_date, most_recent_visit_date, date_enrolled )) > 90)
 and outcome_date is null;
 
-select next_appointment_date, most_recent_visit_date, date_enrolled , n.* from ncd_patient n;
 SELECT
 if(@partition REGEXP '^[0-9]+$' = 1,concat(@partition,'-',patient_id),patient_id) "patient_id",
 emr_id,
