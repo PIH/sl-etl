@@ -70,11 +70,29 @@ create index temp_obs_ci3 on temp_obs(obs_group_id,concept_id);
 create index temp_obs_ci4 on temp_obs(encounter_id, concept_id);
 
 
-INSERT INTO mch_maternity_delivery_register(patient_id, emrid, encounter_id,location,provider)
-SELECT e.patient_id,patient_identifier(e.patient_id,'1a2acce0-7426-11e5-a837-0800200c9a66'), e.encounter_id,
-       encounter_location_name(e.encounter_id),provider(e.encounter_id)
+INSERT INTO mch_maternity_delivery_register(patient_id, encounter_id)
+SELECT e.patient_id, e.encounter_id
 FROM temp_encounter e;
 create index mch_maternity_delivery_register_ei on mch_maternity_delivery_register(encounter_id);
+create index mch_maternity_delivery_register_pi on mch_maternity_delivery_register(patient_id);
+
+UPDATE mch_maternity_delivery_register t
+INNER JOIN encounter e ON e.encounter_id = t.encounter_id
+INNER JOIN location l ON l.location_id = e.location_id
+SET t.location = l.name;
+
+-- the encounters' provider names read once (P6), then the first provider's first name, as provider() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_provider_names;
+CREATE TEMPORARY TABLE temp_provider_names (index (encounter_id, encounter_provider_id, person_name_id))
+SELECT ep.encounter_id, ep.encounter_provider_id, pn.person_name_id, pn.given_name, pn.family_name
+FROM temp_encounter t
+INNER JOIN encounter_provider ep ON ep.encounter_id = t.encounter_id AND ep.voided = 0
+INNER JOIN provider pv ON pv.provider_id = ep.provider_id
+INNER JOIN person_name pn ON pn.person_id = pv.person_id AND pn.voided = 0;
+
+UPDATE mch_maternity_delivery_register t
+SET t.provider = (SELECT concat(n.given_name, ' ', n.family_name) FROM temp_provider_names n WHERE n.encounter_id = t.encounter_id
+                  ORDER BY n.encounter_provider_id, n.person_name_id LIMIT 1);
 
 set @pih_1053 = concept_from_mapping('PIH','1053');
 set @pih_11067 = concept_from_mapping('PIH','11067');
@@ -107,11 +125,24 @@ UPDATE mch_maternity_delivery_register SET gestational_age=obs_value_numeric_fro
 set @pac_type = concept_from_mapping('PIH','14376');
 UPDATE mch_maternity_delivery_register SET pac_type=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pac_type,'en');
 
-UPDATE mch_maternity_delivery_register m
-SET wellbody_emr_id= patient_identifier(patient_id,'1a2acce0-7426-11e5-a837-0800200c9a66');
+-- the patients' Wellbody and KGH identifiers read once (P6), then each patient's preferred, then latest, as patient_identifier() picks it
+set @wellbody_id_type = (select patient_identifier_type_id from patient_identifier_type where uuid = '1a2acce0-7426-11e5-a837-0800200c9a66');
+set @kgh_id_type = (select patient_identifier_type_id from patient_identifier_type where uuid = 'c09a1d24-7162-11eb-8aa6-0242ac110002');
+DROP TEMPORARY TABLE IF EXISTS temp_patient_identifiers;
+CREATE TEMPORARY TABLE temp_patient_identifiers (index (patient_id, identifier_type, preferred, date_created, patient_identifier_id))
+SELECT i.patient_id, i.identifier_type, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+FROM patient_identifier i
+WHERE i.voided = 0
+AND i.identifier_type IN (@wellbody_id_type, @kgh_id_type)
+AND i.patient_id IN (SELECT patient_id FROM temp_encounter);
 
-UPDATE mch_maternity_delivery_register m 
-SET kgh_emr_id= patient_identifier(patient_id,'c09a1d24-7162-11eb-8aa6-0242ac110002');
+UPDATE mch_maternity_delivery_register t
+SET t.wellbody_emr_id = (SELECT i.identifier FROM temp_patient_identifiers i WHERE i.patient_id = t.patient_id AND i.identifier_type = @wellbody_id_type
+                         ORDER BY i.preferred DESC, i.date_created DESC, i.patient_identifier_id DESC LIMIT 1);
+UPDATE mch_maternity_delivery_register t
+SET t.kgh_emr_id = (SELECT i.identifier FROM temp_patient_identifiers i WHERE i.patient_id = t.patient_id AND i.identifier_type = @kgh_id_type
+                    ORDER BY i.preferred DESC, i.date_created DESC, i.patient_identifier_id DESC LIMIT 1);
+UPDATE mch_maternity_delivery_register SET emrid = wellbody_emr_id;
 
 
 -- Labor Attributes
