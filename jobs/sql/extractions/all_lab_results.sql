@@ -139,16 +139,29 @@ from person_attribute
 where person_attribute_type_id = @unknown_patient_type
 and voided = 0;
 
+-- primary identifiers read once (P6), then the preferred, then latest, as patient_identifier() picks it
+drop temporary table if exists temp_lab_identifiers;
+create temporary table temp_lab_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
+inner join (select distinct patient_id from temp_labresults) x on x.patient_id = i.patient_id
+where (it.name = @primary_id_uuid or it.uuid = @primary_id_uuid)
+and i.voided = 0;
+
 insert into temp_lab_patient(patient_id, emr_id, unknown_patient, gender, loc_registered)
 select x.patient_id,
-       patient_identifier(x.patient_id, @primary_id_uuid),
+       (select i.identifier from temp_lab_identifiers i where i.patient_id = x.patient_id
+        order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1),
        u.patient_id,                                                       -- unknown_patient() returned the patient id
-       (select p.gender from person p where p.person_id = x.patient_id and p.voided = 0),  -- gender() inlined
-       location_name(re.location_id)
+       p.gender,                                                           -- gender() inlined
+       rl.name                                                             -- location_name() inlined
 from (select distinct patient_id from temp_labresults where patient_id is not null) x
+left join person p on p.person_id = x.patient_id and p.voided = 0
 left join temp_unknown_patient u on u.patient_id = x.patient_id
 left join temp_first_registration r on r.patient_id = x.patient_id
-left join encounter re on re.encounter_id = r.encounter_id;
+left join encounter re on re.encounter_id = r.encounter_id
+left join location rl on rl.location_id = re.location_id;
 
 -- ---------------------------------------------------------------
 -- encounter level columns (one row per encounter, filled in one statement)
@@ -158,13 +171,25 @@ CREATE TEMPORARY TABLE temp_lab_users
 (user_id   INT(11) PRIMARY KEY,
  user_name TEXT);
 
-insert into temp_lab_users
-select u.creator, person_name_of_user(u.creator)
-from (select distinct e.creator
-      from encounter e
-      inner join (select distinct encounter_id from temp_labresults where encounter_id is not null) x
-              on x.encounter_id = e.encounter_id
-      where e.creator is not null) u;
+insert into temp_lab_users(user_id)
+select distinct e.creator
+from encounter e
+inner join (select distinct encounter_id from temp_labresults where encounter_id is not null) x
+        on x.encounter_id = e.encounter_id
+where e.creator is not null;
+
+-- names read once, then the preferred, then latest, as person_name_of_user() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_lab_user_names;
+CREATE TEMPORARY TABLE temp_lab_user_names (index (user_id, preferred, date_created, person_name_id))
+select u.user_id, pn.preferred, pn.date_created, pn.person_name_id, concat(pn.given_name, ' ', pn.family_name) as user_name
+from temp_lab_users t
+inner join users u on u.user_id = t.user_id
+inner join person_name pn on pn.person_id = u.person_id
+where pn.voided = 0;
+
+update temp_lab_users t set user_name =
+	(select n.user_name from temp_lab_user_names n where n.user_id = t.user_id
+	order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1);
 
 DROP TEMPORARY TABLE IF EXISTS temp_lab_encounter;
 CREATE TEMPORARY TABLE temp_lab_encounter
@@ -193,13 +218,13 @@ select e.encounter_id, e.patient_id, e.location_id, e.encounter_type, e.encounte
        left(et.name, 50),                                                -- encounter_type_name_from_id() returns varchar(50)
        l.name,                                                           -- location_name() inlined
        u.user_name,
-       ROUND((select TIMESTAMPDIFF(YEAR, p.birthdate, e.encounter_datetime)
-              from person p where p.person_id = e.patient_id))          -- age_at_enc() inlined
+       ROUND(TIMESTAMPDIFF(YEAR, p.birthdate, e.encounter_datetime))   -- age_at_enc() inlined
 from (select distinct encounter_id from temp_labresults where encounter_id is not null) x
 inner join encounter e        on e.encounter_id = x.encounter_id
 left join encounter_type et   on et.encounter_type_id = e.encounter_type
 left join location l          on l.location_id = e.location_id
-left join temp_lab_users u    on u.user_id = e.creator;
+left join temp_lab_users u    on u.user_id = e.creator
+left join person p            on p.person_id = e.patient_id;
 
 -- results date, once per encounter (was one join to obs per result row); the latest obs (highest obs_id) if several
 DROP TEMPORARY TABLE IF EXISTS temp_lab_result_date;
@@ -244,12 +269,31 @@ CREATE TEMPORARY TABLE temp_lab_tests
  loinc      VARCHAR(255),
  units      VARCHAR(255));
 
+-- LOINC codes: each test's SAME-AS LOINC codes in one grouped pass, as retrieveConceptMapping() lists them
+DROP TEMPORARY TABLE IF EXISTS temp_lab_loinc;
+CREATE TEMPORARY TABLE temp_lab_loinc
+(concept_id INT(11) PRIMARY KEY,
+ loinc      VARCHAR(255));
+
+insert into temp_lab_loinc
+select crm.concept_id, group_concat(distinct crt.code order by crt.code separator ' | ')
+from (select distinct test_concept_id from temp_labresults where test_concept_id is not null) c
+inner join concept_reference_map crm on crm.concept_id = c.test_concept_id
+inner join concept_reference_term crt on crt.concept_reference_term_id = crm.concept_reference_term_id
+inner join concept_reference_source crs on crs.concept_source_id = crt.concept_source_id and crs.retired = 0
+inner join concept_map_type cmt on cmt.concept_map_type_id = crm.concept_map_type_id
+      and cmt.uuid = '35543629-7d8c-11e1-909d-c80aa9edcf4e'
+where crt.retired = 0
+and crs.name = 'LOINC'
+group by crm.concept_id;
+
 insert into temp_lab_tests
 select c.test_concept_id,
        concept_name(c.test_concept_id, @locale),
-       RETRIEVECONCEPTMAPPING(c.test_concept_id, 'LOINC'),
+       l.loinc,
        cu.units
 from (select distinct test_concept_id from temp_labresults where test_concept_id is not null) c
+left join temp_lab_loinc l on l.concept_id = c.test_concept_id
 left join concept_numeric cu on cu.concept_id = c.test_concept_id;
 
 DROP TEMPORARY TABLE IF EXISTS temp_lab_answers;
