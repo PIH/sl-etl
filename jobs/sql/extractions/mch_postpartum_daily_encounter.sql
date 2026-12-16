@@ -1,6 +1,6 @@
 set @partition = '${partitionNum}';
 
-SELECT encounter_type_id INTO @postpartum_daily_enc FROM encounter_type et WHERE uuid = '37f04ddf-9653-4a02-98b4-1c23734c2f15';
+set @postpartum_daily_enc = (select encounter_type_id from encounter_type where uuid = '37f04ddf-9653-4a02-98b4-1c23734c2f15');
 set @pregnancyProgramId = program('Pregnancy');
 
 drop temporary table if exists temp_enc;
@@ -91,10 +91,46 @@ ORDER BY encounter_datetime desc;
 
 create index temp_enc_ei on temp_enc (encounter_id);
 
-UPDATE temp_enc set user_entered = person_name_of_user(user_entered);
-UPDATE temp_enc SET provider = provider(encounter_id);
-UPDATE temp_enc t SET emr_id = patient_identifier(patient_id, 'c09a1d24-7162-11eb-8aa6-0242ac110002');
-UPDATE temp_enc SET encounter_location=encounter_location_name(encounter_id);
+-- user_entered: the creators' names read once, then each picked as person_name_of_user() does (P6)
+drop temporary table if exists temp_user_names;
+create temporary table temp_user_names (index (user_id, preferred, date_created, person_name_id))
+select u.user_id, pn.preferred, pn.date_created, pn.person_name_id, concat(pn.given_name, ' ', pn.family_name) as name
+from (select distinct user_entered from temp_enc) c
+inner join users u on u.user_id = c.user_entered
+inner join person_name pn on pn.person_id = u.person_id and pn.voided = 0;
+UPDATE temp_enc t SET t.user_entered =
+    (select n.name from temp_user_names n where n.user_id = t.user_entered
+    order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1);
+
+-- provider: the encounters' providers read once, then each encounter's first picked as provider() does (P6)
+drop temporary table if exists temp_enc_providers;
+create temporary table temp_enc_providers (index (encounter_id, encounter_provider_id, person_name_id))
+select ep.encounter_id, ep.encounter_provider_id, pn.person_name_id, concat(pn.given_name, ' ', pn.family_name) as name
+from temp_enc t
+inner join encounter_provider ep on ep.encounter_id = t.encounter_id and ep.voided = 0
+inner join provider pv on pv.provider_id = ep.provider_id
+inner join person_name pn on pn.person_id = pv.person_id and pn.voided = 0;
+UPDATE temp_enc t SET t.provider =
+    (select p.name from temp_enc_providers p where p.encounter_id = t.encounter_id
+    order by p.encounter_provider_id, p.person_name_id limit 1);
+
+set @emr_id_type_uuid = 'c09a1d24-7162-11eb-8aa6-0242ac110002';
+-- emr_id: the patients' identifiers of that type read once, then each picked as patient_identifier() does (P6)
+drop temporary table if exists temp_emr_ids;
+create temporary table temp_emr_ids (index (patient_id, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from (select distinct patient_id from temp_enc) p
+inner join patient_identifier i on i.patient_id = p.patient_id and i.voided = 0
+inner join patient_identifier_type pit on pit.patient_identifier_type_id = i.identifier_type
+    and (pit.name = @emr_id_type_uuid or pit.uuid = @emr_id_type_uuid);
+UPDATE temp_enc t SET t.emr_id =
+    (select i.identifier from temp_emr_ids i where i.patient_id = t.patient_id
+    order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
+
+UPDATE temp_enc t
+inner join encounter e on e.encounter_id = t.encounter_id
+inner join location l on l.location_id = e.location_id
+SET t.encounter_location = l.name;
 
 DROP TEMPORARY TABLE IF EXISTS temp_obs;
 create temporary table temp_obs
@@ -106,6 +142,11 @@ where o.voided = 0;
 
 create index temp_obs_encs_ei on temp_obs(encounter_id);
 create index temp_obs_encs_eobs on temp_obs(encounter_id, obs_group_id);
+
+-- obs_value_coded_as_boolean_from_temp_using_concept_id() read obs: the same pick (latest entered) from temp_obs, which holds
+-- the encounters' non-voided obs (P6)
+set @pih_1065 = concept_from_mapping('PIH','1065');
+set @pih_1066 = concept_from_mapping('PIH','1066');
 
 set @ciel_1382 = concept_from_mapping('CIEL','1382');
 set @ciel_1458 = concept_from_mapping('CIEL','1458');
@@ -160,7 +201,7 @@ UPDATE temp_enc t SET days_since_delivery = obs_value_numeric_from_temp_using_co
 UPDATE temp_enc t SET lochia_color = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_159721,'en');
 UPDATE temp_enc t SET lochia_odor = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_14062,'en');
 UPDATE temp_enc t SET lochia_quantity = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_167042,'en');
-UPDATE temp_enc t SET postpartum_hemorrhage = answer_exists_in_encounter(encounter_id, 'CIEL','163208','CIEL','230');
+UPDATE temp_enc t SET postpartum_hemorrhage = answer_exists_in_encounter_temp(encounter_id, 'CIEL','163208','CIEL','230');
 -- postpartum complications (CIEL:163208)
 UPDATE temp_enc t SET sepsis = answer_exists_in_encounter_temp(encounter_id, 'CIEL','163208','CIEL','126721');
 UPDATE temp_enc t SET postpartum_mental_disorder = answer_exists_in_encounter_temp(encounter_id, 'CIEL','163208','CIEL','115812');
@@ -193,8 +234,8 @@ UPDATE temp_enc t SET mood = obs_value_coded_list_from_temp_using_concept_id(enc
 UPDATE temp_enc t SET bowels = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_163188,'en');
 UPDATE temp_enc t SET urination = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_166358,'en');
 UPDATE temp_enc t SET urination_comments = obs_value_text_from_temp_using_concept_id(encounter_id, @ciel_166363);
-UPDATE temp_enc t SET leg_pain_present = answer_exists_in_encounter(encounter_id, 'PIH','SYMPTOM PRESENT','CIEL','114395');
-UPDATE temp_enc t SET leg_pain_absent = answer_exists_in_encounter(encounter_id, 'PIH','SYMPTOM ABSENT','CIEL','114395');
+UPDATE temp_enc t SET leg_pain_present = answer_exists_in_encounter_temp(encounter_id, 'PIH','SYMPTOM PRESENT','CIEL','114395');
+UPDATE temp_enc t SET leg_pain_absent = answer_exists_in_encounter_temp(encounter_id, 'PIH','SYMPTOM ABSENT','CIEL','114395');
 UPDATE temp_enc t SET leg_pain = if(leg_pain_present, 'Yes', if(leg_pain_absent, 'No', null));
 UPDATE temp_enc t SET pain_level = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_pain_score);
 UPDATE temp_enc t SET phq2_score = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_phq_2);
@@ -206,13 +247,32 @@ UPDATE temp_enc t SET male_condoms = obs_value_numeric_from_temp_using_concept_i
 UPDATE temp_enc t SET iud_insertion_date = obs_value_datetime_from_temp_using_concept_id(encounter_id, @pih_21759);
 UPDATE temp_enc t SET implant_type = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_163401,'en');
 UPDATE temp_enc t SET placement_date = obs_value_datetime_from_temp_using_concept_id(encounter_id, @pih_3203);
-UPDATE temp_enc t SET breastfeeding_education = obs_value_coded_as_boolean_from_temp_using_concept_id(encounter_id, @ciel_1910);
-UPDATE temp_enc t SET danger_signs_education = obs_value_coded_as_boolean_from_temp_using_concept_id(encounter_id, @ciel_161541);
+UPDATE temp_enc t SET breastfeeding_education = (select case o.value_coded when @pih_1065 then 1 when @pih_1066 then 0 end from temp_obs o where o.encounter_id = t.encounter_id and o.concept_id = @ciel_1910 order by o.date_created desc, o.obs_id desc limit 1);
+UPDATE temp_enc t SET danger_signs_education = (select case o.value_coded when @pih_1065 then 1 when @pih_1066 then 0 end from temp_obs o where o.encounter_id = t.encounter_id and o.concept_id = @ciel_161541 order by o.date_created desc, o.obs_id desc limit 1);
 UPDATE temp_enc t SET disposition = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_160116,'en');
 UPDATE temp_enc t SET summary_notes = obs_value_text_from_temp_using_concept_id(encounter_id, @ciel_161011);
 
-UPDATE temp_enc SET pregnancy_program_id = patient_program_id_from_encounter(patient_id, @pregnancyProgramId ,encounter_id);
-UPDATE temp_enc SET age_at_encounter = AGE_AT_ENC(patient_id, encounter_id);
+-- pregnancy_program_id: the patients' pregnancy programs read once, then each encounter's picked as
+-- patient_program_id_from_encounter() does (P6)
+drop temporary table if exists temp_pregnancy_programs;
+create temporary table temp_pregnancy_programs (index (patient_id, date_enrolled, patient_program_id))
+select pp.patient_id, pp.patient_program_id, pp.date_enrolled, pp.date_completed
+from (select distinct patient_id from temp_enc) p
+inner join patient_program pp on pp.patient_id = p.patient_id
+where pp.program_id = @pregnancyProgramId;
+UPDATE temp_enc t
+inner join encounter e on e.encounter_id = t.encounter_id
+SET t.pregnancy_program_id =
+    (select pp.patient_program_id from temp_pregnancy_programs pp
+    where pp.patient_id = t.patient_id
+    and date(pp.date_enrolled) <= date(e.encounter_datetime)
+    and (date(pp.date_completed) >= date(e.encounter_datetime) or pp.date_completed is null)
+    order by pp.date_enrolled desc, pp.patient_program_id desc limit 1);
+-- as age_at_enc() computes it
+UPDATE temp_enc t
+inner join encounter e on e.encounter_id = t.encounter_id
+inner join person p on p.person_id = e.patient_id and p.person_id = t.patient_id
+SET t.age_at_encounter = TIMESTAMPDIFF(YEAR, p.birthdate, e.encounter_datetime);
 SELECT
     concat(@partition, '-', encounter_id) as encounter_id,
     concat(@partition, '-', visit_id) as visit_id,
