@@ -148,7 +148,7 @@ SELECT DISTINCT
     encounter_type_id
 FROM temp_ncd_diagnoses;
 
-CREATE INDEX  temp_ncd_dx_encounters_ei ON  temp_ncd_dx_encounters(encounter_id);
+CREATE INDEX  temp_ncd_dx_encounters_ei ON  temp_ncd_dx_encounters(encounter_id, creator);
 
 UPDATE  temp_ncd_dx_encounters n
 INNER JOIN location l on l.location_id = n.encounter_location_id
@@ -205,6 +205,7 @@ SET ncd_program_id = (select pp.patient_program_id from temp_ncd_dx_programs pp
 UPDATE temp_ncd_diagnoses d
 INNER JOIN  temp_ncd_dx_encounters de
     ON de.encounter_id = d.encounter_id
+    AND de.creator = d.creator
 SET d.encounter_location = de.encounter_location,
     d.user_entered = de.user_entered,
     d.encounter_type = de.encounter_type,
