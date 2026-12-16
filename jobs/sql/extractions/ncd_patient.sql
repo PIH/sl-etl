@@ -367,6 +367,7 @@ INNER JOIN temp_mschool_card tm ON tgt.patient_id =tm.person_id
 SET tgt.ever_missed_school=tm.ever_missed_school, tgt.cardiomyopathy=tm.cardiomyopathy;
 
 -- HbA1c results; a temporary table (it was a permanent table in the source database: the DROP removes it)
+set @hba1c = concept_from_mapping('PIH','7460');
 DROP TABLE IF EXISTS hb1ac_results;
 CREATE TEMPORARY TABLE hb1ac_results AS
 SELECT e.encounter_id, e.encounter_datetime, cast(e.encounter_datetime AS date) AS encounter_date, CAST(o.obs_datetime AS date) AS obs_date,
@@ -375,7 +376,7 @@ FROM encounter e
 INNER JOIN obs o ON e.encounter_id = o.encounter_id AND o.voided = 0
 WHERE e.encounter_type =@labResultEnc
 AND e.voided = 0
-AND o.concept_id = concept_from_mapping('PIH','7460');
+AND o.concept_id = @hba1c;
 
 create index hb1ac_results_pi on hb1ac_results(person_id, encounter_datetime);
 create index hb1ac_results_oi on hb1ac_results(obs_id);
