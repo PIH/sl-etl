@@ -1,7 +1,7 @@
 CALL initialize_global_metadata();
 set @partition = '${partitionNum}';
 
-SELECT encounter_type_id into @EDTriageEnc from encounter_type where uuid = '74cef0a6-2801-11e6-b67b-9e71128cae77';
+set @EDTriageEnc = (SELECT encounter_type_id from encounter_type where uuid = '74cef0a6-2801-11e6-b67b-9e71128cae77');
 
 set @locale = global_property_value('default_locale', 'en');
 
@@ -86,7 +86,17 @@ CREATE TEMPORARY TABLE temp_ed_users
 select distinct creator from temp_ED_Triage;
 alter table temp_ed_users add column user_name text;
 create index temp_ed_users_c on temp_ed_users(creator);
-update temp_ed_users set user_name = person_name_of_user(creator);
+
+-- the creators' non-voided names, then the preferred, then latest, as person_name_of_user() picks it (P6)
+drop temporary table if exists temp_ed_user_names;
+create temporary table temp_ed_user_names (index (user_id, preferred, date_created, person_name_id))
+select u.user_id, n.preferred, n.date_created, n.person_name_id, concat(n.given_name, ' ', n.family_name) as name
+from users u
+inner join temp_ed_users c on c.creator = u.user_id
+inner join person_name n on n.person_id = u.person_id and n.voided = 0;
+
+update temp_ed_users c set user_name = (select n.name from temp_ed_user_names n where n.user_id = c.creator
+	order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1);
 
 update temp_ED_Triage t
 inner join temp_ed_users u on u.creator = t.creator
@@ -112,10 +122,28 @@ create index temp_ed_patient_pi on temp_ed_patient(patient_id);
 
 -- identifiers
 set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
-UPDATE temp_ed_patient SET
-    wellbody_emr_id = patient_identifier(patient_id,'1a2acce0-7426-11e5-a837-0800200c9a66'),
-    kgh_emr_id = patient_identifier(patient_id,'c09a1d24-7162-11eb-8aa6-0242ac110002'),
-    emr_id = patient_identifier(patient_id,@primary_emr_uuid);
+set @wellbody_emr_uuid = '1a2acce0-7426-11e5-a837-0800200c9a66';
+set @kgh_emr_uuid = 'c09a1d24-7162-11eb-8aa6-0242ac110002';
+-- the patients' identifiers of these types read once (P6), then the preferred, then latest, as patient_identifier()
+-- picks it (the type matched by name or uuid)
+drop temporary table if exists temp_ed_identifiers;
+create temporary table temp_ed_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier, pit.name as type_name, pit.uuid as type_uuid
+from patient_identifier i
+inner join patient_identifier_type pit on pit.patient_identifier_type_id = i.identifier_type
+inner join temp_ed_patient p on p.patient_id = i.patient_id
+where i.voided = 0
+and (pit.name in (@wellbody_emr_uuid, @kgh_emr_uuid, @primary_emr_uuid) or pit.uuid in (@wellbody_emr_uuid, @kgh_emr_uuid, @primary_emr_uuid));
+
+UPDATE temp_ed_patient t SET wellbody_emr_id = (select i.identifier from temp_ed_identifiers i
+	where i.patient_id = t.patient_id and (i.type_name = @wellbody_emr_uuid or i.type_uuid = @wellbody_emr_uuid)
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
+UPDATE temp_ed_patient t SET kgh_emr_id = (select i.identifier from temp_ed_identifiers i
+	where i.patient_id = t.patient_id and (i.type_name = @kgh_emr_uuid or i.type_uuid = @kgh_emr_uuid)
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
+UPDATE temp_ed_patient t SET emr_id = (select i.identifier from temp_ed_identifiers i
+	where i.patient_id = t.patient_id and (i.type_name = @primary_emr_uuid or i.type_uuid = @primary_emr_uuid)
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
 
 -- registration location: each patient's first registration encounter, found in one grouped pass, as loc_registered() picks it (P6)
 set @registration_enc_type = (select encounter_type_id from encounter_type where uuid = '873f968a-73a8-4f9c-ac78-9f4778b751b6');
@@ -131,7 +159,8 @@ group by e.patient_id;
 update temp_ed_patient t
 inner join temp_first_registration r on r.patient_id = t.patient_id
 inner join encounter e on e.encounter_id = r.encounter_id
-set t.loc_registered = location_name(e.location_id);
+inner join location l on l.location_id = e.location_id
+set t.loc_registered = l.name;
 
 -- unknown patients: those with a non-voided "Unknown patient" attribute, read once, as unknown_patient() finds them (P6)
 set @unknown_patient_type = (select person_attribute_type_id from person_attribute_type where name = 'Unknown patient');
@@ -162,7 +191,18 @@ set	t.wellbody_emr_id = p.wellbody_emr_id,
 	t.loc_registered = p.loc_registered;
 
 -- Provider
-UPDATE temp_ED_Triage SET provider = PROVIDER(encounter_id);
+-- the encounters' providers' names, then the first encounter provider, as provider() picks it (P6)
+drop temporary table if exists temp_ed_providers;
+create temporary table temp_ed_providers (index (encounter_id, encounter_provider_id, person_name_id))
+select ep.encounter_id, ep.encounter_provider_id, pn.person_name_id, concat(pn.given_name, ' ', pn.family_name) as name
+from encounter_provider ep
+inner join temp_ED_Triage t on t.encounter_id = ep.encounter_id
+inner join provider pv on pv.provider_id = ep.provider_id
+inner join person_name pn on pn.person_id = pv.person_id and pn.voided = 0
+where ep.voided = 0;
+
+UPDATE temp_ED_Triage t SET provider = (select p.name from temp_ed_providers p where p.encounter_id = t.encounter_id
+	order by p.encounter_provider_id, p.person_name_id limit 1);
 
 -- only the obs columns used below are copied
 DROP TEMPORARY TABLE if exists temp_obs;
