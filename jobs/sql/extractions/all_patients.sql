@@ -1,7 +1,7 @@
 -- --------------- Variables ----------------------------
 set @partition = '${partitionNum}';
 set @locale = 'en';
-select encounter_type_id  into @regEncounterType from encounter_type et where uuid='873f968a-73a8-4f9c-ac78-9f4778b751b6';
+set @regEncounterType = (select encounter_type_id from encounter_type et where uuid='873f968a-73a8-4f9c-ac78-9f4778b751b6');
 
 DROP TABLE IF EXISTS temp_patients;
 CREATE TEMPORARY TABLE  temp_patients
@@ -150,8 +150,8 @@ update temp_patients t set emr_id =
 	(select i.identifier from temp_patient_identifiers i where i.patient_id = t.patient_id and i.identifier_type = @primary_id_type
 	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
 
-select person_attribute_type_id into @telephone from person_attribute_type where name = 'Telephone Number' ;
-select person_attribute_type_id into @motherName from person_attribute_type where name = 'First Name of Mother' ;
+set @telephone = (select person_attribute_type_id from person_attribute_type where name = 'Telephone Number');
+set @motherName = (select person_attribute_type_id from person_attribute_type where name = 'First Name of Mother');
 -- person attributes: read once into an indexed table (P6), then each patient's latest, as person_attribute_value() picks it
 drop temporary table if exists temp_patient_attributes;
 create temporary table temp_patient_attributes (index (person_id, person_attribute_type_id, date_created, person_attribute_id))
@@ -204,7 +204,9 @@ set t.reg_location_id = e.location_id,
 	t.creator = e.creator,
     t.last_modified_registration_datetime = e.date_changed;
 
-update temp_patients t set reg_location = location_name(reg_location_id);
+update temp_patients t
+inner join location l on l.location_id = t.reg_location_id
+set t.reg_location = l.name;
 -- update temp_patients t set user_entered = person_name_of_user(creator);
 -- update user entered
 drop temporary table if exists user_names;
@@ -215,8 +217,17 @@ create temporary table user_names
 insert into user_names(user_id)
 select distinct creator from temp_patients;
 
-update user_names u 
-set u.user_name = person_name_of_user(user_id);
+-- the creators' names read once (P6), then each user's preferred, then latest, as person_name_of_user() picks it
+drop temporary table if exists temp_user_names;
+create temporary table temp_user_names (index (user_id, preferred, date_created, person_name_id))
+select u.user_id, pn.preferred, pn.date_created, pn.person_name_id, pn.given_name, pn.family_name
+from users u
+inner join person_name pn on pn.person_id = u.person_id and pn.voided = 0
+where u.user_id in (select user_id from user_names);
+
+update user_names u
+set u.user_name = (select concat(n.given_name, ' ', n.family_name) from temp_user_names n where n.user_id = u.user_id
+                   order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1);
 
 create index user_names_ui on user_names(user_id);
 create index temp_patients_c on temp_patients(creator);
