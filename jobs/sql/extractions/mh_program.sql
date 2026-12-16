@@ -76,9 +76,10 @@ left join person p on person_id = patient_id and p.voided = 0
 set tmhp.age = CAST(CONCAT(timestampdiff(YEAR, p.birthdate, NOW()), '.', MOD(timestampdiff(MONTH, p.birthdate, NOW()), 12) ) as CHAR);
 
 -- relationship
+set @chw_relationship = relation_type('Community Health Worker');
 update temp_mentalhealth_program tmhp
 inner join (select patient_program_id, patient_id, person_a, GROUP_CONCAT(' ',CONCAT(pn.given_name,' ',pn.family_name) order by r.relationship_id) chw  from patient_program join relationship r on person_b = patient_id and program_id = @program_id
-and r.voided = 0 and relationship = relation_type('Community Health Worker') join person_name pn on person_a = pn.person_id and pn.voided = 0 group by patient_program_id) relationship
+and r.voided = 0 and relationship = @chw_relationship join person_name pn on person_a = pn.person_id and pn.voided = 0 group by patient_program_id) relationship
 on relationship.patient_id = tmhp.patient_id and tmhp.patient_program_id = relationship.patient_program_id
 set tmhp.assigned_chw = relationship.chw;
 
