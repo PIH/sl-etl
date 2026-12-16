@@ -83,8 +83,20 @@ set t.encounter_datetime = e.encounter_datetime,
 	t.creator = e.creator,
 	t.location_id = e.location_id;
 
+-- the encounter's first provider with a name, then that person's first name, as provider() picks it
+drop temporary table if exists temp_encounter_providers;
+create temporary table temp_encounter_providers (index (encounter_id, encounter_provider_id, person_name_id))
+select ep.encounter_id, ep.encounter_provider_id, pn.person_name_id, concat(pn.given_name, ' ', pn.family_name) as provider_name
+from encounter_provider ep
+inner join temp_encounter t on t.encounter_id = ep.encounter_id
+inner join provider pv on pv.provider_id = ep.provider_id
+inner join person_name pn on pn.person_id = pv.person_id and pn.voided = 0
+where ep.voided = 0;
+
 update temp_encounter t
-set encounter_provider = provider(encounter_id);
+set encounter_provider =
+	(select p.provider_name from temp_encounter_providers p where p.encounter_id = t.encounter_id
+	order by p.encounter_provider_id, p.person_name_id limit 1);
 
 update all_medication_dispensing md
 inner join temp_encounter t on md.encounter_id = t.encounter_id
@@ -175,7 +187,8 @@ order by md.medication_dispense_id;
 
 -- update location
 update all_medication_dispensing m
-set encounter_location = location_name(location_id);
+inner join location l on l.location_id = m.location_id
+set m.encounter_location = l.name;
 
 -- user names of creator
 -- copy all distinct creators to a table, find the name and join back to main table
@@ -189,8 +202,19 @@ select distinct creator from all_medication_dispensing;
 
 create index temp_user_names_ui on temp_user_names(user_id);
 
-update temp_user_names 
-set user_name =  person_name_of_user(user_id);
+-- names read once, then the preferred, then latest, as person_name_of_user() picks it
+drop temporary table if exists temp_user_person_names;
+create temporary table temp_user_person_names (index (user_id, preferred, date_created, person_name_id))
+select u.user_id, pn.preferred, pn.date_created, pn.person_name_id, concat(pn.given_name, ' ', pn.family_name) as user_name
+from temp_user_names t
+inner join users u on u.user_id = t.user_id
+inner join person_name pn on pn.person_id = u.person_id
+where pn.voided = 0;
+
+update temp_user_names t
+set user_name =
+	(select n.user_name from temp_user_person_names n where n.user_id = t.user_id
+	order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1);
 
 update all_medication_dispensing md
 inner join temp_user_names u on md.creator = u.user_id
@@ -208,8 +232,19 @@ select distinct dispenser from all_medication_dispensing;
 
 create index temp_providers_pi on temp_providers(provider_id);
 
-update temp_providers 
-set provider_name =  provider_name_from_provider_id(provider_id);
+-- names read once, then the preferred, then latest, as provider_name_from_provider_id() picks it
+drop temporary table if exists temp_provider_person_names;
+create temporary table temp_provider_person_names (index (provider_id, preferred, date_created, person_name_id))
+select pv.provider_id, pn.preferred, pn.date_created, pn.person_name_id, concat(pn.given_name, ' ', pn.family_name) as provider_name
+from temp_providers t
+inner join provider pv on pv.provider_id = t.provider_id
+inner join person_name pn on pn.person_id = pv.person_id
+where pn.voided = 0;
+
+update temp_providers t
+set provider_name =
+	(select n.provider_name from temp_provider_person_names n where n.provider_id = t.provider_id
+	order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1);
 
 update all_medication_dispensing md
 inner join temp_providers u on md.dispenser = u.provider_id
@@ -229,8 +264,20 @@ select distinct patient_id from all_medication_dispensing;
 create index temp_emr_ids_patient_id on temp_emr_ids(patient_id);
 
 set @primary_emr_id = METADATA_UUID('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
-UPDATE temp_emr_ids
-SET emr_id=PATIENT_IDENTIFIER(patient_id, @primary_emr_id); 
+-- identifiers read once (P6), then the preferred, then latest, as patient_identifier() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_emr_id_candidates;
+CREATE TEMPORARY TABLE temp_emr_id_candidates (index (patient_id, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
+inner join temp_emr_ids t on t.patient_id = i.patient_id
+where (it.name = @primary_emr_id or it.uuid = @primary_emr_id)
+and i.voided = 0;
+
+UPDATE temp_emr_ids t
+SET emr_id =
+	(select i.identifier from temp_emr_id_candidates i where i.patient_id = t.patient_id
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
 
 update all_medication_dispensing md
 inner join temp_emr_ids ei on ei.patient_id = md.patient_id
@@ -249,11 +296,25 @@ select distinct drug_id from all_medication_dispensing;
 
 create index temp_drug_id_dr on temp_drug_ids(drug_id);
 
-UPDATE temp_drug_ids tgt 
-SET drug_name= drugName(drug_id);
+UPDATE temp_drug_ids tgt
+inner join drug d on d.drug_id = tgt.drug_id
+SET tgt.drug_name = d.name;
 
-UPDATE temp_drug_ids tgt 
-SET drug_openboxes_code= openboxesCode (drug_id);
+-- OpenBoxes code: the drug's first SAME-AS mapping to an OpenBoxes term, as openboxesCode() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_drug_openboxes_codes;
+CREATE TEMPORARY TABLE temp_drug_openboxes_codes (index (drug_id, drug_reference_map_id))
+select drm.drug_id, drm.drug_reference_map_id, crt.code
+from temp_drug_ids t
+inner join drug_reference_map drm on drm.drug_id = t.drug_id
+inner join concept_reference_term crt on crt.concept_reference_term_id = drm.term_id
+inner join concept_reference_source crs on crs.concept_source_id = crt.concept_source_id and crs.name = 'OpenBoxes'
+inner join concept_map_type cmt on cmt.concept_map_type_id = drm.concept_map_type and cmt.name = 'SAME-AS'
+where crt.retired = 0;
+
+UPDATE temp_drug_ids tgt
+SET drug_openboxes_code =
+	(select c.code from temp_drug_openboxes_codes c where c.drug_id = tgt.drug_id
+	order by c.drug_reference_map_id limit 1);
 
 update all_medication_dispensing tgt
 inner join temp_drug_ids t on t.drug_id = tgt.drug_id
