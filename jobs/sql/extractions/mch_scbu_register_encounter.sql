@@ -60,14 +60,44 @@ ORDER BY encounter_datetime desc;
 create index temp_scbu_encs_ei on temp_scbu_encs(encounter_id);
 
 
-UPDATE temp_scbu_encs
-set user_entered = person_name_of_user(user_entered);
-
-UPDATE temp_scbu_encs
-SET provider = provider(encounter_id);
+-- the users' names read once (P6), then each user's preferred, then latest, as person_name_of_user() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_user_names;
+CREATE TEMPORARY TABLE temp_user_names (index (user_id, preferred, date_created, person_name_id))
+SELECT u.user_id, pn.preferred, pn.date_created, pn.person_name_id, pn.given_name, pn.family_name
+FROM users u
+INNER JOIN person_name pn ON pn.person_id = u.person_id AND pn.voided = 0
+WHERE u.user_id IN (SELECT user_entered FROM temp_scbu_encs);
 
 UPDATE temp_scbu_encs t
-SET emr_id = patient_identifier(patient_id, 'c09a1d24-7162-11eb-8aa6-0242ac110002');
+SET t.user_entered = (SELECT concat(n.given_name, ' ', n.family_name) FROM temp_user_names n WHERE n.user_id = t.user_entered
+                    ORDER BY n.preferred DESC, n.date_created DESC, n.person_name_id DESC LIMIT 1);
+
+-- the encounters' provider names read once (P6), then the first provider's first name, as provider() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_provider_names;
+CREATE TEMPORARY TABLE temp_provider_names (index (encounter_id, encounter_provider_id, person_name_id))
+SELECT ep.encounter_id, ep.encounter_provider_id, pn.person_name_id, pn.given_name, pn.family_name
+FROM temp_scbu_encs t
+INNER JOIN encounter_provider ep ON ep.encounter_id = t.encounter_id AND ep.voided = 0
+INNER JOIN provider pv ON pv.provider_id = ep.provider_id
+INNER JOIN person_name pn ON pn.person_id = pv.person_id AND pn.voided = 0;
+
+UPDATE temp_scbu_encs t
+SET t.provider = (SELECT concat(n.given_name, ' ', n.family_name) FROM temp_provider_names n WHERE n.encounter_id = t.encounter_id
+                  ORDER BY n.encounter_provider_id, n.person_name_id LIMIT 1);
+
+-- the patients' identifiers read once (P6), then each patient's preferred, then latest, as patient_identifier() picks it
+set @kgh_id_type = (select patient_identifier_type_id from patient_identifier_type where uuid = 'c09a1d24-7162-11eb-8aa6-0242ac110002');
+DROP TEMPORARY TABLE IF EXISTS temp_patient_identifiers;
+CREATE TEMPORARY TABLE temp_patient_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+SELECT i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+FROM patient_identifier i
+WHERE i.voided = 0
+AND i.identifier_type = @kgh_id_type
+AND i.patient_id IN (SELECT patient_id FROM temp_scbu_encs);
+
+UPDATE temp_scbu_encs t
+SET t.emr_id = (SELECT i.identifier FROM temp_patient_identifiers i WHERE i.patient_id = t.patient_id
+              ORDER BY i.preferred DESC, i.date_created DESC, i.patient_identifier_id DESC LIMIT 1);
 
 
 DROP TEMPORARY TABLE IF EXISTS temp_obs;
