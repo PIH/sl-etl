@@ -1,6 +1,6 @@
 set @partition = '${partitionNum}';
 
-SELECT encounter_type_id INTO @labor_enc FROM encounter_type et WHERE uuid='fec2cc56-e35f-42e1-8ae3-017142c1ca59';
+SET @labor_enc = (SELECT encounter_type_id FROM encounter_type et WHERE uuid='fec2cc56-e35f-42e1-8ae3-017142c1ca59');
 set @pregnancyProgramId = program('Pregnancy');
 
 set @true  = concept_from_mapping('CIEL','1065');
