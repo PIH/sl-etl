@@ -83,10 +83,33 @@ SELECT e.patient_id,patient_identifier(e.patient_id,'1a2acce0-7426-11e5-a837-080
        encounter_location_name(e.encounter_id),provider(e.encounter_id)
 FROM temp_encounter e;
 
-UPDATE mch_maternity_delivery_register SET admission_date=obs_value_datetime_from_temp(encounter_id,'PIH','12240');
-UPDATE mch_maternity_delivery_register SET gravida=obs_value_numeric_from_temp(encounter_id,'PIH','5624');
-UPDATE mch_maternity_delivery_register SET parity=obs_value_numeric_from_temp(encounter_id,'PIH','1053');
-UPDATE mch_maternity_delivery_register SET gestational_age=obs_value_numeric_from_temp(encounter_id,'PIH','14390');
+set @pih_1053 = concept_from_mapping('PIH','1053');
+set @pih_11067 = concept_from_mapping('PIH','11067');
+set @pih_11663 = concept_from_mapping('PIH','11663');
+set @pih_12240 = concept_from_mapping('PIH','12240');
+set @pih_12241 = concept_from_mapping('PIH','12241');
+set @pih_13047 = concept_from_mapping('PIH','13047');
+set @pih_13055 = concept_from_mapping('PIH','13055');
+set @pih_13558 = concept_from_mapping('PIH','13558');
+set @pih_13561 = concept_from_mapping('PIH','13561');
+set @pih_13564 = concept_from_mapping('PIH','13564');
+set @pih_13964 = concept_from_mapping('PIH','13964');
+set @pih_14372 = concept_from_mapping('PIH','14372');
+set @pih_14373 = concept_from_mapping('PIH','14373');
+set @pih_14377 = concept_from_mapping('PIH','14377');
+set @pih_14390 = concept_from_mapping('PIH','14390');
+set @pih_14411 = concept_from_mapping('PIH','14411');
+set @pih_14414 = concept_from_mapping('PIH','14414');
+set @pih_1571 = concept_from_mapping('PIH','1571');
+set @pih_5599 = concept_from_mapping('PIH','5599');
+set @pih_5624 = concept_from_mapping('PIH','5624');
+set @pih_6592 = concept_from_mapping('PIH','6592');
+set @pih_8620 = concept_from_mapping('PIH','8620');
+
+UPDATE mch_maternity_delivery_register SET admission_date=obs_value_datetime_from_temp_using_concept_id(encounter_id,@pih_12240);
+UPDATE mch_maternity_delivery_register SET gravida=obs_value_numeric_from_temp_using_concept_id(encounter_id,@pih_5624);
+UPDATE mch_maternity_delivery_register SET parity=obs_value_numeric_from_temp_using_concept_id(encounter_id,@pih_1053);
+UPDATE mch_maternity_delivery_register SET gestational_age=obs_value_numeric_from_temp_using_concept_id(encounter_id,@pih_14390);
 
 UPDATE mch_maternity_delivery_register m
 SET wellbody_emr_id= patient_identifier(patient_id,'1a2acce0-7426-11e5-a837-0800200c9a66');
@@ -96,23 +119,23 @@ SET kgh_emr_id= patient_identifier(patient_id,'c09a1d24-7162-11eb-8aa6-0242ac110
 
 
 -- Labor Attributes
-UPDATE mch_maternity_delivery_register SET labor_start_datetime=obs_value_datetime_from_temp(encounter_id,'PIH','14377');
-UPDATE mch_maternity_delivery_register SET presentation_position=obs_value_coded_list_from_temp(encounter_id,'PIH','13047','en');
-UPDATE mch_maternity_delivery_register SET presentation_other=obs_value_text_from_temp(encounter_id,'PIH','14414');
+UPDATE mch_maternity_delivery_register SET labor_start_datetime=obs_value_datetime_from_temp_using_concept_id(encounter_id,@pih_14377);
+UPDATE mch_maternity_delivery_register SET presentation_position=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_13047,'en');
+UPDATE mch_maternity_delivery_register SET presentation_other=obs_value_text_from_temp_using_concept_id(encounter_id,@pih_14414);
 
 -- Delivery Attributes
-UPDATE mch_maternity_delivery_register SET delivery_datetime=obs_value_datetime_from_temp(encounter_id,'PIH','5599');
-UPDATE mch_maternity_delivery_register SET delivery_type=obs_value_coded_list_from_temp(encounter_id,'PIH','11663','en');
-UPDATE mch_maternity_delivery_register SET delivery_outcome=obs_value_coded_list_from_temp(encounter_id,'PIH','13561','en');
-UPDATE mch_maternity_delivery_register SET partograph=obs_value_coded_list_from_temp(encounter_id,'PIH','13964','en');
-UPDATE mch_maternity_delivery_register SET uterotonic=obs_value_coded_list_from_temp(encounter_id,'PIH','14373','en');
+UPDATE mch_maternity_delivery_register SET delivery_datetime=obs_value_datetime_from_temp_using_concept_id(encounter_id,@pih_5599);
+UPDATE mch_maternity_delivery_register SET delivery_type=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_11663,'en');
+UPDATE mch_maternity_delivery_register SET delivery_outcome=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_13561,'en');
+UPDATE mch_maternity_delivery_register SET partograph=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_13964,'en');
+UPDATE mch_maternity_delivery_register SET uterotonic=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_14373,'en');
 
 -- New Born Condition Attributes
-UPDATE mch_maternity_delivery_register SET newborn_alive=obs_value_coded_list_from_temp(encounter_id,'PIH','1571','en');
-UPDATE mch_maternity_delivery_register SET newborn_sex=obs_value_coded_list_from_temp(encounter_id,'PIH','13055','en');
-UPDATE mch_maternity_delivery_register SET newborn_weight=obs_value_numeric_from_temp(encounter_id,'PIH','11067');
-UPDATE mch_maternity_delivery_register SET newborn_apgar=obs_value_numeric_from_temp(encounter_id,'PIH','13558');
-UPDATE mch_maternity_delivery_register SET breastfeeding=obs_value_coded_list_from_temp(encounter_id,'PIH','14372','en');
+UPDATE mch_maternity_delivery_register SET newborn_alive=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_1571,'en');
+UPDATE mch_maternity_delivery_register SET newborn_sex=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_13055,'en');
+UPDATE mch_maternity_delivery_register SET newborn_weight=obs_value_numeric_from_temp_using_concept_id(encounter_id,@pih_11067);
+UPDATE mch_maternity_delivery_register SET newborn_apgar=obs_value_numeric_from_temp_using_concept_id(encounter_id,@pih_13558);
+UPDATE mch_maternity_delivery_register SET breastfeeding=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_14372,'en');
 
 -- Diagnosis
 SELECT concept_from_mapping('PIH','14391') INTO @prior_visit_diagnosis;
@@ -216,15 +239,15 @@ set e.final_diagnosis_other = o.diagnosis
 where o.row_num =2;
 
 -- New Born Condition Attributes
-UPDATE mch_maternity_delivery_register SET fp_counselling=obs_value_coded_list_from_temp(encounter_id,'PIH','12241','en');
-UPDATE mch_maternity_delivery_register SET family_planning=obs_value_coded_list_from_temp(encounter_id,'PIH','13564','en');
+UPDATE mch_maternity_delivery_register SET fp_counselling=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_12241,'en');
+UPDATE mch_maternity_delivery_register SET family_planning=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_13564,'en');
 
 
 UPDATE mch_maternity_delivery_register SET maternal_outcome_date=CURRENT_DATE() ;
-UPDATE mch_maternity_delivery_register SET maternal_disposition=obs_value_coded_list_from_temp(encounter_id,'PIH','8620','en');
+UPDATE mch_maternity_delivery_register SET maternal_disposition=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_8620,'en');
 
-UPDATE mch_maternity_delivery_register SET hcw_delivery=obs_value_text_from_temp(encounter_id,'PIH','6592');
-UPDATE mch_maternity_delivery_register SET hcw_type=obs_value_coded_list_from_temp(encounter_id,'PIH','14411','en');
+UPDATE mch_maternity_delivery_register SET hcw_delivery=obs_value_text_from_temp_using_concept_id(encounter_id,@pih_6592);
+UPDATE mch_maternity_delivery_register SET hcw_type=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_14411,'en');
 
 SELECT
 concat(@partition,"-",patient_id)  as patient_id,

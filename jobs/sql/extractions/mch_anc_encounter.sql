@@ -229,7 +229,10 @@ UPDATE temp_obs_pivoted SET hiv_rapid_test_obs_group_id = obs_group_id_from_obs(
 UPDATE temp_obs_pivoted SET hiv_rapid_test_reason_not_performed = obs_from_group_id_value_coded_list_using_concept_id(hiv_rapid_test_obs_group_id, @hiv_rapid_test_reason_not_performed, 'en');
 UPDATE temp_obs_pivoted SET syphilis_rapid_test_obs_group_id = obs_group_id_from_obs(syphilis_rapid_test_obs_id);
 UPDATE temp_obs_pivoted SET syphilis_rapid_test_reason_not_performed = obs_from_group_id_value_coded_list_using_concept_id(syphilis_rapid_test_obs_group_id, @syphilis_rapid_test_reason_not_performed, 'en');
-UPDATE temp_obs_pivoted SET other_risk_factors = obs_comments_from_temp(encounter_id, 'PIH','11673','PIH','5622');
+set @pih_11673 = concept_from_mapping('PIH','11673');
+set @pih_5622 = concept_from_mapping('PIH','5622');
+
+UPDATE temp_obs_pivoted SET other_risk_factors = obs_comments_from_temp_using_concept_id(encounter_id, @pih_11673,@pih_5622);
 
 ALTER TABLE temp_obs_pivoted ADD INDEX (encounter_id);
 

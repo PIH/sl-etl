@@ -128,70 +128,129 @@ create index temp_obs_encs_ei on temp_obs(encounter_id);
 create index temp_obs_encs_eobs on temp_obs(encounter_id, obs_group_id);
 
 -- vitals / measurements
-UPDATE temp_enc t SET bp_systolic = obs_value_numeric_from_temp(encounter_id, 'CIEL','5085');
-UPDATE temp_enc t SET bp_diastolic = obs_value_numeric_from_temp(encounter_id, 'CIEL','5086');
-UPDATE temp_enc t SET respiratory_rate = obs_value_numeric_from_temp(encounter_id, 'CIEL','5242');
-UPDATE temp_enc t SET o2_saturation = obs_value_numeric_from_temp(encounter_id, 'CIEL','5092');
-UPDATE temp_enc t SET glucose = obs_value_numeric_from_temp(encounter_id, 'CIEL','1458');
+set @ciel_1120 = concept_from_mapping('CIEL','1120');
+set @ciel_1124 = concept_from_mapping('CIEL','1124');
+set @ciel_1129 = concept_from_mapping('CIEL','1129');
+set @ciel_1151 = concept_from_mapping('CIEL','1151');
+set @ciel_1343 = concept_from_mapping('CIEL','1343');
+set @ciel_1458 = concept_from_mapping('CIEL','1458');
+set @ciel_154365 = concept_from_mapping('CIEL','154365');
+set @ciel_160116 = concept_from_mapping('CIEL','160116');
+set @ciel_160965 = concept_from_mapping('CIEL','160965');
+set @ciel_160981 = concept_from_mapping('CIEL','160981');
+set @ciel_162121 = concept_from_mapping('CIEL','162121');
+set @ciel_162131 = concept_from_mapping('CIEL','162131');
+set @ciel_162739 = concept_from_mapping('CIEL','162739');
+set @ciel_163046 = concept_from_mapping('CIEL','163046');
+set @ciel_163104 = concept_from_mapping('CIEL','163104');
+set @ciel_163309 = concept_from_mapping('CIEL','163309');
+set @ciel_163640 = concept_from_mapping('CIEL','163640');
+set @ciel_164258 = concept_from_mapping('CIEL','164258');
+set @ciel_165927 = concept_from_mapping('CIEL','165927');
+set @ciel_165986 = concept_from_mapping('CIEL','165986');
+set @ciel_166006 = concept_from_mapping('CIEL','166006');
+set @ciel_166358 = concept_from_mapping('CIEL','166358');
+set @ciel_166363 = concept_from_mapping('CIEL','166363');
+set @ciel_168734 = concept_from_mapping('CIEL','168734');
+set @ciel_170482 = concept_from_mapping('CIEL','170482');
+set @ciel_5085 = concept_from_mapping('CIEL','5085');
+set @ciel_5086 = concept_from_mapping('CIEL','5086');
+set @ciel_5087 = concept_from_mapping('CIEL','5087');
+set @ciel_5088 = concept_from_mapping('CIEL','5088');
+set @ciel_5089 = concept_from_mapping('CIEL','5089');
+set @ciel_5090 = concept_from_mapping('CIEL','5090');
+set @ciel_5092 = concept_from_mapping('CIEL','5092');
+set @ciel_5242 = concept_from_mapping('CIEL','5242');
+set @ciel_5314 = concept_from_mapping('CIEL','5314');
+set @ciel_887 = concept_from_mapping('CIEL','887');
+set @pih_10637 = concept_from_mapping('PIH','10637');
+set @pih_11570 = concept_from_mapping('PIH','11570');
+set @pih_12555 = concept_from_mapping('PIH','12555');
+set @pih_12603 = concept_from_mapping('PIH','12603');
+set @pih_14399 = concept_from_mapping('PIH','14399');
+set @pih_14424 = concept_from_mapping('PIH','14424');
+set @pih_14973 = concept_from_mapping('PIH','14973');
+set @pih_15175 = concept_from_mapping('PIH','15175');
+set @pih_15177 = concept_from_mapping('PIH','15177');
+set @pih_20289 = concept_from_mapping('PIH','20289');
+set @pih_20290 = concept_from_mapping('PIH','20290');
+set @pih_20291 = concept_from_mapping('PIH','20291');
+set @pih_20357 = concept_from_mapping('PIH','20357');
+set @pih_20460 = concept_from_mapping('PIH','20460');
+set @pih_20464 = concept_from_mapping('PIH','20464');
+set @pih_206 = concept_from_mapping('PIH','206');
+set @pih_21114 = concept_from_mapping('PIH','21114');
+set @pih_21776 = concept_from_mapping('PIH','21776');
+set @pih_21777 = concept_from_mapping('PIH','21777');
+set @pih_21779 = concept_from_mapping('PIH','21779');
+set @pih_8620 = concept_from_mapping('PIH','8620');
+set @pih_ivf_administered = concept_from_mapping('PIH','IVF administered');
+set @pih_transfusion_status = concept_from_mapping('PIH','Transfusion status');
+
+UPDATE temp_enc t SET bp_systolic = obs_value_numeric_from_temp_using_concept_id(encounter_id, @ciel_5085);
+UPDATE temp_enc t SET bp_diastolic = obs_value_numeric_from_temp_using_concept_id(encounter_id, @ciel_5086);
+UPDATE temp_enc t SET respiratory_rate = obs_value_numeric_from_temp_using_concept_id(encounter_id, @ciel_5242);
+UPDATE temp_enc t SET o2_saturation = obs_value_numeric_from_temp_using_concept_id(encounter_id, @ciel_5092);
+UPDATE temp_enc t SET glucose = obs_value_numeric_from_temp_using_concept_id(encounter_id, @ciel_1458);
 UPDATE temp_enc t SET doctor_contacted = answer_exists_in_encounter_temp(encounter_id, 'PIH','20925','CIEL','1065');
-UPDATE temp_enc t SET length_cm = obs_value_numeric_from_temp(encounter_id, 'CIEL','5090');
-UPDATE temp_enc t SET head_circumference_cm = obs_value_numeric_from_temp(encounter_id, 'CIEL','5314');
-UPDATE temp_enc t SET muac_cm = obs_value_numeric_from_temp(encounter_id, 'CIEL','1343');
-UPDATE temp_enc t SET rbg = obs_value_numeric_from_temp(encounter_id, 'CIEL','887');
-UPDATE temp_enc t SET umbilical_cord = obs_value_coded_list_from_temp(encounter_id, 'CIEL','162121','en');
-UPDATE temp_enc t SET eyes = obs_value_coded_list_from_temp(encounter_id, 'CIEL','163309','en');
+UPDATE temp_enc t SET length_cm = obs_value_numeric_from_temp_using_concept_id(encounter_id, @ciel_5090);
+UPDATE temp_enc t SET head_circumference_cm = obs_value_numeric_from_temp_using_concept_id(encounter_id, @ciel_5314);
+UPDATE temp_enc t SET muac_cm = obs_value_numeric_from_temp_using_concept_id(encounter_id, @ciel_1343);
+UPDATE temp_enc t SET rbg = obs_value_numeric_from_temp_using_concept_id(encounter_id, @ciel_887);
+UPDATE temp_enc t SET umbilical_cord = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_162121,'en');
+UPDATE temp_enc t SET eyes = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_163309,'en');
 -- umbilical cord and eye comments share CIEL:168722 on the form (see SL-1486), so both are concatenated here
 set @exam_comment = concept_from_mapping('CIEL','168722');
 UPDATE temp_enc t SET umbilical_eye_comments =
     (select group_concat(o.value_text order by o.obs_id separator ' | ') from temp_obs o
      where o.encounter_id = t.encounter_id and o.concept_id = @exam_comment);
-UPDATE temp_enc t SET skin_color = obs_value_coded_list_from_temp(encounter_id, 'CIEL','1120','en');
-UPDATE temp_enc t SET skin_comments = obs_value_text_from_temp(encounter_id, 'CIEL','160981');
-UPDATE temp_enc t SET urination = obs_value_coded_list_from_temp(encounter_id, 'CIEL','166358','en');
-UPDATE temp_enc t SET urination_comments = obs_value_text_from_temp(encounter_id, 'CIEL','166363');
-UPDATE temp_enc t SET stool = obs_value_coded_list_from_temp(encounter_id, 'CIEL','163640','en');
-UPDATE temp_enc t SET stool_comments = obs_value_text_from_temp(encounter_id, 'CIEL','160965');
-UPDATE temp_enc t SET neuro_exam = obs_value_coded_list_from_temp(encounter_id, 'CIEL','1129','en');
-UPDATE temp_enc t SET seizures = obs_value_coded_as_boolean_from_temp(encounter_id, 'PIH','206');
-UPDATE temp_enc t SET neuro_comments = obs_value_text_from_temp(encounter_id, 'PIH','11570');
-UPDATE temp_enc t SET cardiac_exam = obs_value_coded_list_from_temp(encounter_id, 'CIEL','1124','en');
-UPDATE temp_enc t SET cardiac_comments = obs_value_text_from_temp(encounter_id, 'CIEL','163046');
+UPDATE temp_enc t SET skin_color = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_1120,'en');
+UPDATE temp_enc t SET skin_comments = obs_value_text_from_temp_using_concept_id(encounter_id, @ciel_160981);
+UPDATE temp_enc t SET urination = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_166358,'en');
+UPDATE temp_enc t SET urination_comments = obs_value_text_from_temp_using_concept_id(encounter_id, @ciel_166363);
+UPDATE temp_enc t SET stool = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_163640,'en');
+UPDATE temp_enc t SET stool_comments = obs_value_text_from_temp_using_concept_id(encounter_id, @ciel_160965);
+UPDATE temp_enc t SET neuro_exam = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_1129,'en');
+UPDATE temp_enc t SET seizures = obs_value_coded_as_boolean_from_temp_using_concept_id(encounter_id, @pih_206);
+UPDATE temp_enc t SET neuro_comments = obs_value_text_from_temp_using_concept_id(encounter_id, @pih_11570);
+UPDATE temp_enc t SET cardiac_exam = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_1124,'en');
+UPDATE temp_enc t SET cardiac_comments = obs_value_text_from_temp_using_concept_id(encounter_id, @ciel_163046);
 
 -- scores
-UPDATE temp_enc t SET downes_score = obs_value_numeric_from_temp(encounter_id, 'PIH','21776');
-UPDATE temp_enc t SET silverman_andersen_score = obs_value_numeric_from_temp(encounter_id, 'PIH','21777');
-UPDATE temp_enc t SET thompson_hie_score = obs_value_numeric_from_temp(encounter_id, 'PIH','21779');
+UPDATE temp_enc t SET downes_score = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_21776);
+UPDATE temp_enc t SET silverman_andersen_score = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_21777);
+UPDATE temp_enc t SET thompson_hie_score = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_21779);
 
 -- feeding / IV
-UPDATE temp_enc t SET feeding_method = obs_value_coded_list_from_temp(encounter_id, 'CIEL','1151','en');
-UPDATE temp_enc t SET feeding_route = obs_value_coded_list_from_temp(encounter_id, 'CIEL','168734','en');
+UPDATE temp_enc t SET feeding_method = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_1151,'en');
+UPDATE temp_enc t SET feeding_route = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_168734,'en');
 UPDATE temp_enc t SET iv_access = answer_exists_in_encounter_temp(encounter_id, 'CIEL','165995','CIEL','1765');
-UPDATE temp_enc t SET iv_placement_date = obs_value_datetime_from_temp(encounter_id, 'PIH','20289');
-UPDATE temp_enc t SET iv_site = obs_value_coded_list_from_temp(encounter_id, 'CIEL','166006','en');
-UPDATE temp_enc t SET days_with_iv = obs_value_numeric_from_temp(encounter_id, 'PIH','20290');
-UPDATE temp_enc t SET ivf_type = obs_value_coded_list_from_temp(encounter_id, 'PIH','IVF administered','en');
-UPDATE temp_enc t SET ivf_volume = obs_value_numeric_from_temp(encounter_id, 'CIEL','170482');
+UPDATE temp_enc t SET iv_placement_date = obs_value_datetime_from_temp_using_concept_id(encounter_id, @pih_20289);
+UPDATE temp_enc t SET iv_site = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_166006,'en');
+UPDATE temp_enc t SET days_with_iv = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_20290);
+UPDATE temp_enc t SET ivf_type = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_ivf_administered,'en');
+UPDATE temp_enc t SET ivf_volume = obs_value_numeric_from_temp_using_concept_id(encounter_id, @ciel_170482);
 
 -- respiration
-UPDATE temp_enc t SET air_supply = obs_value_coded_list_from_temp(encounter_id, 'CIEL','162739','en');
-UPDATE temp_enc t SET o2_flow_rate = obs_value_numeric_from_temp(encounter_id, 'CIEL','165986');
-UPDATE temp_enc t SET cpap_pressure = obs_value_numeric_from_temp(encounter_id, 'PIH','20357');
-UPDATE temp_enc t SET fio2 = obs_value_numeric_from_temp(encounter_id, 'CIEL','165927');
+UPDATE temp_enc t SET air_supply = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_162739,'en');
+UPDATE temp_enc t SET o2_flow_rate = obs_value_numeric_from_temp_using_concept_id(encounter_id, @ciel_165986);
+UPDATE temp_enc t SET cpap_pressure = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_20357);
+UPDATE temp_enc t SET fio2 = obs_value_numeric_from_temp_using_concept_id(encounter_id, @ciel_165927);
 UPDATE temp_enc t SET apnea = answer_exists_in_encounter_temp(encounter_id, 'PIH','DIAGNOSIS','CIEL','121519');
-UPDATE temp_enc t SET apnea_duration = obs_value_numeric_from_temp(encounter_id, 'PIH','20460');
-UPDATE temp_enc t SET neonatal_resuscitation = obs_value_coded_as_boolean_from_temp(encounter_id, 'CIEL','162131');
+UPDATE temp_enc t SET apnea_duration = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_20460);
+UPDATE temp_enc t SET neonatal_resuscitation = obs_value_coded_as_boolean_from_temp_using_concept_id(encounter_id, @ciel_162131);
 UPDATE temp_enc t SET resus_supplemental_oxygen = answer_exists_in_encounter_temp(encounter_id, 'CIEL','165995','CIEL','162738');
 UPDATE temp_enc t SET resus_ventilation_bag = answer_exists_in_encounter_temp(encounter_id, 'CIEL','165995','CIEL','167383');
 UPDATE temp_enc t SET resus_intubation = answer_exists_in_encounter_temp(encounter_id, 'CIEL','165995','CIEL','165935');
 UPDATE temp_enc t SET resus_heart_massage = answer_exists_in_encounter_temp(encounter_id, 'CIEL','165995','CIEL','167415');
-UPDATE temp_enc t SET days_with_respiratory_support = obs_value_numeric_from_temp(encounter_id, 'PIH','20291');
+UPDATE temp_enc t SET days_with_respiratory_support = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_20291);
 -- adrenaline (Newborn Daily Progress v1.0 only)
 UPDATE temp_enc t SET adrenaline_administered = answer_exists_in_encounter_temp(encounter_id, 'PIH','12603','CIEL','154365');
-UPDATE temp_enc t SET adrenaline_dosing = obs_comments_from_temp(encounter_id, 'PIH','12603','CIEL','154365');
+UPDATE temp_enc t SET adrenaline_dosing = obs_comments_from_temp_using_concept_id(encounter_id, @pih_12603,@ciel_154365);
 
 -- blood / transfusion
-UPDATE temp_enc t SET transfusion_given = obs_value_coded_as_boolean_from_temp(encounter_id, 'PIH','Transfusion status');
-UPDATE temp_enc t SET transfusion_type = obs_value_coded_list_from_temp(encounter_id, 'PIH','20464','en');
+UPDATE temp_enc t SET transfusion_given = obs_value_coded_as_boolean_from_temp_using_concept_id(encounter_id, @pih_transfusion_status);
+UPDATE temp_enc t SET transfusion_type = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_20464,'en');
 UPDATE temp_enc t SET transfusion_reaction = answer_exists_in_encounter_temp(encounter_id, 'PIH','DIAGNOSIS','CIEL','147119');
 
 -- each blood product and its volume sit together in a Transfusion construct obsgroup
@@ -230,31 +289,31 @@ UPDATE temp_enc t SET plasma_volume      = (select sum(tt.volume) from temp_tran
 UPDATE temp_enc t SET platelet_volume    = (select sum(tt.volume) from temp_transfusion tt where tt.encounter_id = t.encounter_id and tt.product = @platelets);
 
 -- outputs / plan
-UPDATE temp_enc t SET urine_output = obs_value_numeric_from_temp(encounter_id, 'PIH','21114');
-UPDATE temp_enc t SET estimated_blood_loss = obs_value_numeric_from_temp(encounter_id, 'PIH','12555');
-UPDATE temp_enc t SET surgery_recommended = obs_value_coded_as_boolean_from_temp(encounter_id, 'CIEL','164258');
-UPDATE temp_enc t SET weight = obs_value_numeric_from_temp(encounter_id, 'CIEL','5089');
-UPDATE temp_enc t SET temperature = obs_value_numeric_from_temp(encounter_id, 'CIEL','5088');
-UPDATE temp_enc t SET heart_rate = obs_value_numeric_from_temp(encounter_id, 'CIEL','5087');
+UPDATE temp_enc t SET urine_output = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_21114);
+UPDATE temp_enc t SET estimated_blood_loss = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_12555);
+UPDATE temp_enc t SET surgery_recommended = obs_value_coded_as_boolean_from_temp_using_concept_id(encounter_id, @ciel_164258);
+UPDATE temp_enc t SET weight = obs_value_numeric_from_temp_using_concept_id(encounter_id, @ciel_5089);
+UPDATE temp_enc t SET temperature = obs_value_numeric_from_temp_using_concept_id(encounter_id, @ciel_5088);
+UPDATE temp_enc t SET heart_rate = obs_value_numeric_from_temp_using_concept_id(encounter_id, @ciel_5087);
 UPDATE temp_enc t SET eye_drops = answer_exists_in_encounter(encounter_id, 'CIEL','1651','CIEL','168724');
 UPDATE temp_enc t SET umbilical_cord_care = answer_exists_in_encounter(encounter_id, 'CIEL','1651','CIEL','168725');
 UPDATE temp_enc t SET vitamin_k = answer_exists_in_encounter(encounter_id, 'PIH','SUPPLEMENT RECEIVED','CIEL','86352');
 UPDATE temp_enc t SET vitamin_d = answer_exists_in_encounter_temp(encounter_id, 'PIH','SUPPLEMENT RECEIVED','CIEL','105310');
-UPDATE temp_enc t SET treatment_plan = obs_value_text_from_temp(encounter_id, 'CIEL','163104');
-UPDATE temp_enc t SET overall_condition = obs_value_coded_list_from_temp(encounter_id, 'CIEL','160116','en');
+UPDATE temp_enc t SET treatment_plan = obs_value_text_from_temp_using_concept_id(encounter_id, @ciel_163104);
+UPDATE temp_enc t SET overall_condition = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ciel_160116,'en');
 -- the Diagnoses and Summary sections both save to CIEL:161011 (see SL-1487), so both are concatenated here
 set @summary_notes = concept_from_mapping('CIEL','161011');
 UPDATE temp_enc t SET summary_notes =
     (select group_concat(o.value_text order by o.obs_id separator ' | ') from temp_obs o
      where o.encounter_id = t.encounter_id and o.concept_id = @summary_notes);
-UPDATE temp_enc t SET remarks = obs_value_text_from_temp(encounter_id, 'PIH','10637');
-UPDATE temp_enc t SET disposition = obs_value_coded_list_from_temp(encounter_id, 'PIH','8620','en');
-UPDATE temp_enc t SET transfer_in_location_newborn = obs_value_coded_list_from_temp(encounter_id, 'PIH','15175','en'); -- transferWithinHospitalNewborn
-UPDATE temp_enc t SET transfer_in_location = obs_value_coded_list_from_temp(encounter_id, 'PIH','14973','en'); -- transferWithinHospital
-UPDATE temp_enc t SET transfer_out_location_newborn = obs_value_coded_list_from_temp(encounter_id, 'PIH','15177','en'); -- transferOutOfHospitalNewborn
-UPDATE temp_enc t SET transfer_out_location = obs_value_coded_list_from_temp(encounter_id, 'PIH','14424','en'); -- transferOutOfHospital
+UPDATE temp_enc t SET remarks = obs_value_text_from_temp_using_concept_id(encounter_id, @pih_10637);
+UPDATE temp_enc t SET disposition = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_8620,'en');
+UPDATE temp_enc t SET transfer_in_location_newborn = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_15175,'en'); -- transferWithinHospitalNewborn
+UPDATE temp_enc t SET transfer_in_location = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_14973,'en'); -- transferWithinHospital
+UPDATE temp_enc t SET transfer_out_location_newborn = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_15177,'en'); -- transferOutOfHospitalNewborn
+UPDATE temp_enc t SET transfer_out_location = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_14424,'en'); -- transferOutOfHospital
 UPDATE temp_enc t SET transfer_location = COALESCE(transfer_in_location_newborn, transfer_out_location_newborn, transfer_in_location, transfer_out_location);
-UPDATE temp_enc t SET death_date = obs_value_datetime_from_temp(encounter_id, 'PIH','14399');
+UPDATE temp_enc t SET death_date = obs_value_datetime_from_temp_using_concept_id(encounter_id, @pih_14399);
 
 SELECT
     concat(@partition, '-', encounter_id) as encounter_id,

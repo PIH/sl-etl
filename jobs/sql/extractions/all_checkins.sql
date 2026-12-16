@@ -88,8 +88,10 @@ where o.voided = 0;
 create index temp_obs_encs_ei on temp_obs(encounter_id);
 create index temp_obs_encs_c1 on temp_obs(encounter_id, concept_id);
 
+set @pih_6189 = concept_from_mapping('PIH','6189');
+
 UPDATE temp_checkins t 
-SET type_of_visit = obs_value_coded_list_from_temp(t.encounter_id, 'PIH','6189',@locale);
+SET type_of_visit = obs_value_coded_list_from_temp_using_concept_id(t.encounter_id, @pih_6189,@locale);
 
 UPDATE temp_checkins t 
 SET refer_to_mcoe =  answer_exists_in_encounter_temp(t.encounter_id, 'PIH', '1272','PIH', '14976');

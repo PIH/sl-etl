@@ -85,47 +85,83 @@ where o.voided = 0;
 create index temp_obs_encs_ei on temp_obs(encounter_id);
 create index temp_obs_encs_eobs on temp_obs(encounter_id, obs_group_id);
 
-UPDATE temp_na set condition_at_admission = obs_value_coded_list_from_temp(encounter_id, 'PIH','1463','en');
-UPDATE temp_na set clinical_adverse_effects = value_coded_as_boolean(obs_id_from_temp(encounter_id, 'PIH','14891',0));
+set @pih_10564 = concept_from_mapping('PIH','10564');
+set @pih_1120 = concept_from_mapping('PIH','1120');
+set @pih_1129 = concept_from_mapping('PIH','1129');
+set @pih_11318 = concept_from_mapping('PIH','11318');
+set @pih_11464 = concept_from_mapping('PIH','11464');
+set @pih_11663 = concept_from_mapping('PIH','11663');
+set @pih_12329 = concept_from_mapping('PIH','12329');
+set @pih_12891 = concept_from_mapping('PIH','12891');
+set @pih_1290 = concept_from_mapping('PIH','1290');
+set @pih_13228 = concept_from_mapping('PIH','13228');
+set @pih_14399 = concept_from_mapping('PIH','14399');
+set @pih_1463 = concept_from_mapping('PIH','1463');
+set @pih_14691 = concept_from_mapping('PIH','14691');
+set @pih_14891 = concept_from_mapping('PIH','14891');
+set @pih_15138 = concept_from_mapping('PIH','15138');
+set @pih_20260 = concept_from_mapping('PIH','20260');
+set @pih_20362 = concept_from_mapping('PIH','20362');
+set @pih_20363 = concept_from_mapping('PIH','20363');
+set @pih_20542 = concept_from_mapping('PIH','20542');
+set @pih_206 = concept_from_mapping('PIH','206');
+set @pih_21 = concept_from_mapping('PIH','21');
+set @pih_3467 = concept_from_mapping('PIH','3467');
+set @pih_5085 = concept_from_mapping('PIH','5085');
+set @pih_5086 = concept_from_mapping('PIH','5086');
+set @pih_5087 = concept_from_mapping('PIH','5087');
+set @pih_5088 = concept_from_mapping('PIH','5088');
+set @pih_5089 = concept_from_mapping('PIH','5089');
+set @pih_5090 = concept_from_mapping('PIH','5090');
+set @pih_5092 = concept_from_mapping('PIH','5092');
+set @pih_5242 = concept_from_mapping('PIH','5242');
+set @pih_5314 = concept_from_mapping('PIH','5314');
+set @pih_655 = concept_from_mapping('PIH','655');
+set @pih_8620 = concept_from_mapping('PIH','8620');
+set @pih_887 = concept_from_mapping('PIH','887');
+set @pih_975 = concept_from_mapping('PIH','975');
 
-UPDATE temp_na set outborn_mothers_name = obs_value_text_from_temp(encounter_id, 'PIH','14691');
-UPDATE temp_na set outborn_mothers_age = obs_value_numeric_from_temp(encounter_id, 'PIH','3467');
-UPDATE temp_na set outborn_mother_is_alive = obs_value_coded_list_from_temp(encounter_id, 'PIH','20363','en');
-UPDATE temp_na set outborn_number_of_newborns = obs_value_coded_list_from_temp(encounter_id, 'PIH','20362','en');
-UPDATE temp_na set outborn_delivery_type = obs_value_coded_list_from_temp(encounter_id, 'PIH','11663','en');
-UPDATE temp_na set outborn_delivery_location = obs_value_coded_list_from_temp(encounter_id, 'PIH','20260','en');
-UPDATE temp_na set outborn_method_of_transport = obs_value_coded_list_from_temp(encounter_id, 'PIH','975','en');
+UPDATE temp_na set condition_at_admission = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_1463,'en');
+UPDATE temp_na set clinical_adverse_effects = value_coded_as_boolean(obs_id_from_temp_using_concept_id(encounter_id, @pih_14891,0));
 
-UPDATE temp_na set maternal_complications = obs_value_coded_list_from_temp(encounter_id, 'PIH','20542', @locale);
+UPDATE temp_na set outborn_mothers_name = obs_value_text_from_temp_using_concept_id(encounter_id, @pih_14691);
+UPDATE temp_na set outborn_mothers_age = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_3467);
+UPDATE temp_na set outborn_mother_is_alive = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_20363,'en');
+UPDATE temp_na set outborn_number_of_newborns = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_20362,'en');
+UPDATE temp_na set outborn_delivery_type = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_11663,'en');
+UPDATE temp_na set outborn_delivery_location = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_20260,'en');
+UPDATE temp_na set outborn_method_of_transport = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_975,'en');
 
-UPDATE temp_na set weight = obs_value_numeric_from_temp(encounter_id, 'PIH','5089');
-UPDATE temp_na set muac = obs_value_numeric_from_temp(encounter_id, 'PIH','1290');
-UPDATE temp_na set length = obs_value_numeric_from_temp(encounter_id, 'PIH','5090');
-UPDATE temp_na set heart_rate = obs_value_numeric_from_temp(encounter_id, 'PIH','5087');
-UPDATE temp_na set bp_systolic = obs_value_numeric_from_temp(encounter_id, 'PIH','5085');
-UPDATE temp_na set bp_diastolic = obs_value_numeric_from_temp(encounter_id, 'PIH','5086');
-UPDATE temp_na set respiratory_rate = obs_value_numeric_from_temp(encounter_id, 'PIH','5242');
-UPDATE temp_na set o2_saturation = obs_value_numeric_from_temp(encounter_id, 'PIH','5092');
-UPDATE temp_na set temperature = obs_value_numeric_from_temp(encounter_id, 'PIH','5088');
-UPDATE temp_na set head_circumference = obs_value_numeric_from_temp(encounter_id, 'PIH','5314');
+UPDATE temp_na set maternal_complications = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_20542, @locale);
 
-UPDATE temp_na set hemoglobin = obs_value_numeric_from_temp(encounter_id, 'PIH','21');
-UPDATE temp_na set rbg = obs_value_numeric_from_temp(encounter_id, 'PIH','887');
-UPDATE temp_na set mrdt = obs_value_coded_list_from_temp(encounter_id, 'PIH','11464','en');
-UPDATE temp_na set bilirubin = obs_value_numeric_from_temp(encounter_id, 'PIH','655');
+UPDATE temp_na set weight = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_5089);
+UPDATE temp_na set muac = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_1290);
+UPDATE temp_na set length = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_5090);
+UPDATE temp_na set heart_rate = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_5087);
+UPDATE temp_na set bp_systolic = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_5085);
+UPDATE temp_na set bp_diastolic = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_5086);
+UPDATE temp_na set respiratory_rate = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_5242);
+UPDATE temp_na set o2_saturation = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_5092);
+UPDATE temp_na set temperature = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_5088);
+UPDATE temp_na set head_circumference = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_5314);
 
-UPDATE temp_na set umbilical_cord = obs_value_coded_list_from_temp(encounter_id, 'PIH','15138','en');
-UPDATE temp_na set eyes = obs_value_coded_list_from_temp(encounter_id, 'PIH','11318','en');
-UPDATE temp_na set skin_color = obs_value_coded_list_from_temp(encounter_id, 'PIH','1120','en');
-UPDATE temp_na set urination = obs_value_coded_list_from_temp(encounter_id, 'PIH','13228','en');
-UPDATE temp_na set stool = obs_value_coded_list_from_temp(encounter_id, 'PIH','12329','en');
-UPDATE temp_na set neurological = obs_value_coded_list_from_temp(encounter_id, 'PIH','1129','en');
-UPDATE temp_na set seizures = obs_value_coded_list_from_temp(encounter_id, 'PIH','206','en');
+UPDATE temp_na set hemoglobin = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_21);
+UPDATE temp_na set rbg = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_887);
+UPDATE temp_na set mrdt = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_11464,'en');
+UPDATE temp_na set bilirubin = obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_655);
 
-UPDATE temp_na set feeding_method = obs_value_coded_list_from_temp(encounter_id, 'PIH','10564','en');
-UPDATE temp_na set treatment_air = obs_value_coded_list_from_temp(encounter_id, 'PIH','12891','en');
-UPDATE temp_na set disposition = obs_value_coded_list_from_temp(encounter_id, 'PIH','8620','en');
-UPDATE temp_na set death_date = obs_value_datetime_from_temp(encounter_id, 'PIH','14399');
+UPDATE temp_na set umbilical_cord = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_15138,'en');
+UPDATE temp_na set eyes = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_11318,'en');
+UPDATE temp_na set skin_color = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_1120,'en');
+UPDATE temp_na set urination = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_13228,'en');
+UPDATE temp_na set stool = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_12329,'en');
+UPDATE temp_na set neurological = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_1129,'en');
+UPDATE temp_na set seizures = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_206,'en');
+
+UPDATE temp_na set feeding_method = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_10564,'en');
+UPDATE temp_na set treatment_air = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_12891,'en');
+UPDATE temp_na set disposition = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_8620,'en');
+UPDATE temp_na set death_date = obs_value_datetime_from_temp_using_concept_id(encounter_id, @pih_14399);
 
 select 
   concat(@partition, '-', patient_id) as patient_id,

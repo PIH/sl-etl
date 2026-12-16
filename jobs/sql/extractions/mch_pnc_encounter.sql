@@ -172,7 +172,10 @@ UPDATE temp_anc_encs t SET urine_protein = obs_value_coded_list_from_temp_using_
 UPDATE temp_anc_encs t SET urine_hcg = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @urine_hcg,'en');
 UPDATE temp_anc_encs t SET sickling = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @sickling,'en');
 UPDATE temp_anc_encs t SET hep_b = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @hep_b,'en');
-UPDATE temp_anc_encs t SET other_risk_factors = obs_comments_from_temp(encounter_id, 'PIH','11673','PIH','5622');
+set @pih_11673 = concept_from_mapping('PIH','11673');
+set @pih_5622 = concept_from_mapping('PIH','5622');
+
+UPDATE temp_anc_encs t SET other_risk_factors = obs_comments_from_temp_using_concept_id(encounter_id, @pih_11673,@pih_5622);
 UPDATE temp_anc_encs t SET family_planning_counselling = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @family_planning_counselling,'en');
 UPDATE temp_anc_encs t SET family_planning_accepted = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @family_planning_accepted,'en');
 UPDATE temp_anc_encs t SET family_planning_method = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @family_planning_method,'en');

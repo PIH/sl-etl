@@ -57,17 +57,22 @@ where o.voided = 0;
 
 create index temp_obs_ec on temp_obs(encounter_id, concept_id);
 
-UPDATE temp_disch_encs
-SET next_appointment_date=obs_value_datetime_from_temp(encounter_id, 'PIH','5096');
+set @pih_1272 = concept_from_mapping('PIH','1272');
+set @pih_14973 = concept_from_mapping('PIH','14973');
+set @pih_5096 = concept_from_mapping('PIH','5096');
+set @pih_8620 = concept_from_mapping('PIH','8620');
 
 UPDATE temp_disch_encs
-SET disposition= obs_value_coded_list_from_temp(encounter_id, 'PIH','8620','en');
+SET next_appointment_date=obs_value_datetime_from_temp_using_concept_id(encounter_id, @pih_5096);
 
 UPDATE temp_disch_encs
-SET transfer_location= obs_value_coded_list_from_temp(encounter_id, 'PIH','14973','en');
+SET disposition= obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_8620,'en');
 
 UPDATE temp_disch_encs
-SET followup_clinic=obs_value_coded_list_from_temp(encounter_id, 'PIH','1272','en');
+SET transfer_location= obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_14973,'en');
+
+UPDATE temp_disch_encs
+SET followup_clinic=obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_1272,'en');
 
 SELECT 
 emr_id,

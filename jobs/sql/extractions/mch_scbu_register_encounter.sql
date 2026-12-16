@@ -80,81 +80,111 @@ where o.voided = 0;
 
 create index temp_obs_ec on temp_obs(encounter_id, concept_id);
 
+set @pih_10635 = concept_from_mapping('PIH','10635');
+set @pih_11067 = concept_from_mapping('PIH','11067');
+set @pih_11348 = concept_from_mapping('PIH','11348');
+set @pih_11663 = concept_from_mapping('PIH','11663');
+set @pih_11932 = concept_from_mapping('PIH','11932');
+set @pih_12240 = concept_from_mapping('PIH','12240');
+set @pih_12365 = concept_from_mapping('PIH','12365');
+set @pih_12377 = concept_from_mapping('PIH','12377');
+set @pih_12564 = concept_from_mapping('PIH','12564');
+set @pih_12943 = concept_from_mapping('PIH','12943');
+set @pih_13055 = concept_from_mapping('PIH','13055');
+set @pih_13096 = concept_from_mapping('PIH','13096');
+set @pih_13321 = concept_from_mapping('PIH','13321');
+set @pih_14390 = concept_from_mapping('PIH','14390');
+set @pih_14393 = concept_from_mapping('PIH','14393');
+set @pih_14394 = concept_from_mapping('PIH','14394');
+set @pih_14396 = concept_from_mapping('PIH','14396');
+set @pih_14397 = concept_from_mapping('PIH','14397');
+set @pih_14398 = concept_from_mapping('PIH','14398');
+set @pih_14399 = concept_from_mapping('PIH','14399');
+set @pih_14417 = concept_from_mapping('PIH','14417');
+set @pih_14419 = concept_from_mapping('PIH','14419');
+set @pih_3064 = concept_from_mapping('PIH','3064');
+set @pih_3355 = concept_from_mapping('PIH','3355');
+set @pih_3513 = concept_from_mapping('PIH','3513');
+set @pih_3800 = concept_from_mapping('PIH','3800');
+set @pih_5089 = concept_from_mapping('PIH','5089');
+set @pih_7454 = concept_from_mapping('PIH','7454');
+set @pih_8620 = concept_from_mapping('PIH','8620');
+
 UPDATE temp_scbu_encs
-SET chart_patient_number= obs_value_text_from_temp(encounter_id, 'PIH','14396');
+SET chart_patient_number= obs_value_text_from_temp_using_concept_id(encounter_id, @pih_14396);
 
 
 UPDATE temp_scbu_encs
-SET referred_from=obs_value_coded_list_from_temp(encounter_id, 'PIH','7454','en');
+SET referred_from=obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_7454,'en');
 
 UPDATE temp_scbu_encs
-SET referred_by= obs_value_coded_list_from_temp(encounter_id, 'PIH','10635','en');
+SET referred_by= obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_10635,'en');
 
 -- Management
 UPDATE temp_scbu_encs
-SET management_commenced=obs_value_datetime_from_temp(encounter_id, 'PIH','14398');
+SET management_commenced=obs_value_datetime_from_temp_using_concept_id(encounter_id, @pih_14398);
 
 -- Admission
 UPDATE temp_scbu_encs
-SET admission_date=obs_value_datetime_from_temp(encounter_id, 'PIH','12240');
+SET admission_date=obs_value_datetime_from_temp_using_concept_id(encounter_id, @pih_12240);
 
 UPDATE temp_scbu_encs
-SET age_at_admission_days=obs_value_numeric_from_temp(encounter_id, 'PIH','14393');
+SET age_at_admission_days=obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_14393);
 UPDATE temp_scbu_encs
-SET age_at_admission_hours=obs_value_numeric_from_temp(encounter_id, 'PIH','14394');
+SET age_at_admission_hours=obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_14394);
 UPDATE temp_scbu_encs
-SET sex= obs_value_coded_list_from_temp(encounter_id, 'PIH','13055','en');
+SET sex= obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_13055,'en');
 UPDATE temp_scbu_encs
-SET weight_at_admission=obs_value_numeric_from_temp(encounter_id, 'PIH','14397');
+SET weight_at_admission=obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_14397);
 
 -- History
 
 UPDATE temp_scbu_encs
-SET delivery_place=obs_value_coded_list_from_temp(encounter_id, 'PIH','11348','en');
+SET delivery_place=obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_11348,'en');
 UPDATE temp_scbu_encs
-SET delivery_facility=obs_value_coded_list_from_temp(encounter_id, 'PIH','12365','en');
+SET delivery_facility=obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_12365,'en');
 UPDATE temp_scbu_encs
-SET number_ancs=obs_value_numeric_from_temp(encounter_id, 'PIH','13321');
+SET number_ancs=obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_13321);
 UPDATE temp_scbu_encs
-SET delivery_method=obs_value_coded_list_from_temp(encounter_id, 'PIH','11663','en');
+SET delivery_method=obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_11663,'en');
 UPDATE temp_scbu_encs
-SET diagnosis_prior_to_admission=obs_value_coded_list_from_temp(encounter_id, 'PIH','3064','en');
+SET diagnosis_prior_to_admission=obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_3064,'en');
 UPDATE temp_scbu_encs
-SET treatment_prior_to_admission=obs_value_coded_list_from_temp(encounter_id, 'PIH','3513','en');
+SET treatment_prior_to_admission=obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_3513,'en');
 
 UPDATE temp_scbu_encs
-SET apgar_1_min=obs_value_numeric_from_temp(encounter_id, 'PIH','14419');
+SET apgar_1_min=obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_14419);
 UPDATE temp_scbu_encs
-SET apgar_1_min_unknown=obs_value_coded_list_from_temp(encounter_id, 'PIH','12377','en');
+SET apgar_1_min_unknown=obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_12377,'en');
 UPDATE temp_scbu_encs
-SET apgar_5_min=obs_value_numeric_from_temp(encounter_id, 'PIH','14417');
+SET apgar_5_min=obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_14417);
 UPDATE temp_scbu_encs
-SET apgar_5_min_unknown=obs_value_coded_list_from_temp(encounter_id, 'PIH','11932','en');
+SET apgar_5_min_unknown=obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_11932,'en');
 
 UPDATE temp_scbu_encs
-SET assisted_ventilation_birth=obs_value_coded_list_from_temp(encounter_id, 'PIH','13096','en');
+SET assisted_ventilation_birth=obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_13096,'en');
 UPDATE temp_scbu_encs
-SET weight_at_birth=obs_value_numeric_from_temp(encounter_id, 'PIH','11067');
+SET weight_at_birth=obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_11067);
 UPDATE temp_scbu_encs
-SET gestational_age=obs_value_numeric_from_temp(encounter_id, 'PIH','14390');
+SET gestational_age=obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_14390);
 UPDATE temp_scbu_encs
-SET diagnosis_at_admission=obs_value_coded_list_from_temp(encounter_id, 'PIH','12564','en');
+SET diagnosis_at_admission=obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_12564,'en');
 UPDATE temp_scbu_encs
-SET management_at_admission=obs_value_coded_list_from_temp(encounter_id, 'PIH','12943','en');
+SET management_at_admission=obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_12943,'en');
 
 
 UPDATE temp_scbu_encs
-SET outcome=obs_value_coded_list_from_temp(encounter_id, 'PIH','8620','en');
+SET outcome=obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_8620,'en');
 UPDATE temp_scbu_encs
-SET death_date=obs_value_datetime_from_temp(encounter_id, 'PIH','14399');
+SET death_date=obs_value_datetime_from_temp_using_concept_id(encounter_id, @pih_14399);
 UPDATE temp_scbu_encs
-SET cause_of_death=obs_value_coded_list_from_temp(encounter_id, 'PIH','3355','en');
+SET cause_of_death=obs_value_coded_list_from_temp_using_concept_id(encounter_id, @pih_3355,'en');
 UPDATE temp_scbu_encs
-SET age_at_death=obs_value_numeric_from_temp(encounter_id, 'PIH','14393');
+SET age_at_death=obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_14393);
 UPDATE temp_scbu_encs
-SET weight_at_death=obs_value_numeric_from_temp(encounter_id, 'PIH','5089');
+SET weight_at_death=obs_value_numeric_from_temp_using_concept_id(encounter_id, @pih_5089);
 UPDATE temp_scbu_encs
-SET discharge_date=obs_value_datetime_from_temp(encounter_id, 'PIH','3800');
+SET discharge_date=obs_value_datetime_from_temp_using_concept_id(encounter_id, @pih_3800);
 
 SELECT 
 concat(@partition,"-",patient_id) as patient_id,

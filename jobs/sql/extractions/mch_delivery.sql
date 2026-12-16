@@ -114,11 +114,43 @@ UPDATE mch_delivery_form SET user_entered = person_name_of_user(creator);
 
 
 -- Diagnosis Attributes
-UPDATE mch_delivery_form SET birth_weight=obs_value_numeric_from_temp(encounter_id,'PIH','11067');
-UPDATE mch_delivery_form SET perineal_tear=obs_value_coded_list_from_temp(encounter_id,'PIH','12369','en');
-UPDATE mch_delivery_form SET apgar_score_onemin=obs_value_numeric_from_temp(encounter_id,'PIH','14419');
-UPDATE mch_delivery_form SET apgar_score_10min=obs_value_numeric_from_temp(encounter_id,'PIH','14785');
-UPDATE mch_delivery_form SET apgar_score_5min=obs_value_numeric_from_temp(encounter_id,'PIH','14417');
+set @pih_1053 = concept_from_mapping('PIH','1053');
+set @pih_11067 = concept_from_mapping('PIH','11067');
+set @pih_11381 = concept_from_mapping('PIH','11381');
+set @pih_11663 = concept_from_mapping('PIH','11663');
+set @pih_12240 = concept_from_mapping('PIH','12240');
+set @pih_12241 = concept_from_mapping('PIH','12241');
+set @pih_12369 = concept_from_mapping('PIH','12369');
+set @pih_12555 = concept_from_mapping('PIH','12555');
+set @pih_13047 = concept_from_mapping('PIH','13047');
+set @pih_13055 = concept_from_mapping('PIH','13055');
+set @pih_13561 = concept_from_mapping('PIH','13561');
+set @pih_13564 = concept_from_mapping('PIH','13564');
+set @pih_1364 = concept_from_mapping('PIH','1364');
+set @pih_13964 = concept_from_mapping('PIH','13964');
+set @pih_14372 = concept_from_mapping('PIH','14372');
+set @pih_14373 = concept_from_mapping('PIH','14373');
+set @pih_14377 = concept_from_mapping('PIH','14377');
+set @pih_14390 = concept_from_mapping('PIH','14390');
+set @pih_14411 = concept_from_mapping('PIH','14411');
+set @pih_14414 = concept_from_mapping('PIH','14414');
+set @pih_14417 = concept_from_mapping('PIH','14417');
+set @pih_14419 = concept_from_mapping('PIH','14419');
+set @pih_14785 = concept_from_mapping('PIH','14785');
+set @pih_3800 = concept_from_mapping('PIH','3800');
+set @pih_5599 = concept_from_mapping('PIH','5599');
+set @pih_5622 = concept_from_mapping('PIH','5622');
+set @pih_5624 = concept_from_mapping('PIH','5624');
+set @pih_6592 = concept_from_mapping('PIH','6592');
+set @pih_6644 = concept_from_mapping('PIH','6644');
+set @pih_8620 = concept_from_mapping('PIH','8620');
+set @pih_diagnosis = concept_from_mapping('PIH','DIAGNOSIS');
+
+UPDATE mch_delivery_form SET birth_weight=obs_value_numeric_from_temp_using_concept_id(encounter_id,@pih_11067);
+UPDATE mch_delivery_form SET perineal_tear=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_12369,'en');
+UPDATE mch_delivery_form SET apgar_score_onemin=obs_value_numeric_from_temp_using_concept_id(encounter_id,@pih_14419);
+UPDATE mch_delivery_form SET apgar_score_10min=obs_value_numeric_from_temp_using_concept_id(encounter_id,@pih_14785);
+UPDATE mch_delivery_form SET apgar_score_5min=obs_value_numeric_from_temp_using_concept_id(encounter_id,@pih_14417);
 
 
 -- Findings Mother
@@ -133,9 +165,9 @@ UPDATE mch_delivery_form SET herpes_simplex=answer_exists_in_encounter_temp(enco
 UPDATE mch_delivery_form SET syphilis=answer_exists_in_encounter_temp(encounter_id,'PIH','3064','PIH','223');
 UPDATE mch_delivery_form SET other_STI=answer_exists_in_encounter_temp(encounter_id,'PIH','3064','PIH','174');
 UPDATE mch_delivery_form SET other=answer_exists_in_encounter_temp(encounter_id,'PIH','6644','PIH','5622');
-UPDATE mch_delivery_form SET other_free_response=obs_comments_from_temp(encounter_id,'PIH','6644','PIH','5622');
+UPDATE mch_delivery_form SET other_free_response=obs_comments_from_temp_using_concept_id(encounter_id,@pih_6644,@pih_5622);
 UPDATE mch_delivery_form SET postpartum_hemorrhage=answer_exists_in_encounter_temp(encounter_id,'PIH','3064','PIH','49');
-UPDATE mch_delivery_form SET blood_loss=obs_value_numeric_from_temp(encounter_id,'PIH','12555');
+UPDATE mch_delivery_form SET blood_loss=obs_value_numeric_from_temp_using_concept_id(encounter_id,@pih_12555);
 
 -- Baby Findings
 UPDATE mch_delivery_form SET placental_abnormality=answer_exists_in_encounter_temp(encounter_id,'PIH','12564','PIH','8395');
@@ -157,7 +189,7 @@ UPDATE mch_delivery_form SET intrauterine_growth_retardation=answer_exists_in_en
 UPDATE mch_delivery_form SET congenital_malformation=answer_exists_in_encounter_temp(encounter_id,'PIH','12564','PIH','10135');
 UPDATE mch_delivery_form SET premature_rupture_membranes=answer_exists_in_encounter_temp(encounter_id,'PIH','12564','PIH','7227');
 UPDATE mch_delivery_form SET meconium_aspiration=answer_exists_in_encounter_temp(encounter_id,'PIH','12564','PIH','9411');
-UPDATE mch_delivery_form SET exit_date=obs_value_datetime_from_temp(encounter_id,'PIH','3800');
+UPDATE mch_delivery_form SET exit_date=obs_value_datetime_from_temp_using_concept_id(encounter_id,@pih_3800);
 
 drop temporary table if exists temp_mh_diagnosis;
 create temporary table temp_mh_diagnosis
@@ -192,7 +224,7 @@ create index temp_mh_diagnosis_idx1 on temp_mh_diagnosis(encounter_id,row_num);
 update mch_delivery_form e
 set e.primary_diagnosis = (
 	SELECT 
-	group_concat(distinct obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') order by obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') separator ' | ')	
+	group_concat(distinct obs_from_group_id_value_coded_list_using_concept_id(obs_group_id, @pih_diagnosis,'en') order by obs_from_group_id_value_coded_list_using_concept_id(obs_group_id, @pih_diagnosis,'en') separator ' | ')	
 	FROM temp_obs
 	WHERE concept_id = concept_from_mapping('PIH','7537')
 	AND value_coded = concept_from_mapping('PIH','7534')
@@ -202,7 +234,7 @@ set e.primary_diagnosis = (
 update mch_delivery_form e
 set e.confirmed_diagnoses = (
 	SELECT 
-	group_concat(distinct obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') order by obs_from_group_id_value_coded_list(obs_group_id, 'PIH','DIAGNOSIS','en') separator ' | ')	
+	group_concat(distinct obs_from_group_id_value_coded_list_using_concept_id(obs_group_id, @pih_diagnosis,'en') order by obs_from_group_id_value_coded_list_using_concept_id(obs_group_id, @pih_diagnosis,'en') separator ' | ')	
 	FROM temp_obs
 	WHERE concept_id = concept_from_mapping('PIH','1379')
 	AND value_coded = concept_from_mapping('PIH','1345')
@@ -210,37 +242,37 @@ set e.confirmed_diagnoses = (
 );
 
 
-UPDATE mch_delivery_form SET clinical_note=obs_value_text_from_temp(encounter_id,'PIH','1364');
-UPDATE mch_delivery_form SET counselled_HIV_testing=obs_value_coded_list_from_temp(encounter_id,'PIH','11381','en');
+UPDATE mch_delivery_form SET clinical_note=obs_value_text_from_temp_using_concept_id(encounter_id,@pih_1364);
+UPDATE mch_delivery_form SET counselled_HIV_testing=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_11381,'en');
 
-UPDATE mch_delivery_form SET admission_date=obs_value_datetime_from_temp(encounter_id,'PIH','12240');
-UPDATE mch_delivery_form SET gravida=obs_value_numeric_from_temp(encounter_id,'PIH','5624');
-UPDATE mch_delivery_form SET parity=obs_value_numeric_from_temp(encounter_id,'PIH','1053');
+UPDATE mch_delivery_form SET admission_date=obs_value_datetime_from_temp_using_concept_id(encounter_id,@pih_12240);
+UPDATE mch_delivery_form SET gravida=obs_value_numeric_from_temp_using_concept_id(encounter_id,@pih_5624);
+UPDATE mch_delivery_form SET parity=obs_value_numeric_from_temp_using_concept_id(encounter_id,@pih_1053);
 
-UPDATE mch_delivery_form SET gestational_age=obs_value_numeric_from_temp(encounter_id,'PIH','14390');
-UPDATE mch_delivery_form SET labor_start_datetime=obs_value_datetime_from_temp(encounter_id,'PIH','14377');
-UPDATE mch_delivery_form SET presentation_position=obs_value_coded_list_from_temp(encounter_id,'PIH','13047','en');
-UPDATE mch_delivery_form SET presentation_other=obs_value_text_from_temp(encounter_id,'PIH','14414');
+UPDATE mch_delivery_form SET gestational_age=obs_value_numeric_from_temp_using_concept_id(encounter_id,@pih_14390);
+UPDATE mch_delivery_form SET labor_start_datetime=obs_value_datetime_from_temp_using_concept_id(encounter_id,@pih_14377);
+UPDATE mch_delivery_form SET presentation_position=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_13047,'en');
+UPDATE mch_delivery_form SET presentation_other=obs_value_text_from_temp_using_concept_id(encounter_id,@pih_14414);
 
 -- Delivery Attributes
-UPDATE mch_delivery_form SET delivery_datetime=obs_value_datetime_from_temp(encounter_id,'PIH','5599');
-UPDATE mch_delivery_form SET delivery_type=obs_value_coded_list_from_temp(encounter_id,'PIH','11663','en');
-UPDATE mch_delivery_form SET delivery_outcome=obs_value_coded_list_from_temp(encounter_id,'PIH','13561','en');
-UPDATE mch_delivery_form SET partograph=obs_value_coded_list_from_temp(encounter_id,'PIH','13964','en');
-UPDATE mch_delivery_form SET uterotonic=obs_value_coded_list_from_temp(encounter_id,'PIH','14373','en');
+UPDATE mch_delivery_form SET delivery_datetime=obs_value_datetime_from_temp_using_concept_id(encounter_id,@pih_5599);
+UPDATE mch_delivery_form SET delivery_type=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_11663,'en');
+UPDATE mch_delivery_form SET delivery_outcome=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_13561,'en');
+UPDATE mch_delivery_form SET partograph=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_13964,'en');
+UPDATE mch_delivery_form SET uterotonic=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_14373,'en');
 
 -- New Born Condition Attributes
-UPDATE mch_delivery_form SET newborn_sex=obs_value_coded_list_from_temp(encounter_id,'PIH','13055','en');
-UPDATE mch_delivery_form SET breastfeeding=obs_value_coded_list_from_temp(encounter_id,'PIH','14372','en');
+UPDATE mch_delivery_form SET newborn_sex=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_13055,'en');
+UPDATE mch_delivery_form SET breastfeeding=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_14372,'en');
 
-UPDATE mch_delivery_form SET fp_counselling=obs_value_coded_list_from_temp(encounter_id,'PIH','12241','en');
-UPDATE mch_delivery_form SET family_planning=obs_value_coded_list_from_temp(encounter_id,'PIH','13564','en');
+UPDATE mch_delivery_form SET fp_counselling=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_12241,'en');
+UPDATE mch_delivery_form SET family_planning=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_13564,'en');
 
-UPDATE mch_delivery_form SET maternal_outcome_date=obs_value_datetime_from_temp(encounter_id,'PIH','3800') ;
-UPDATE mch_delivery_form SET maternal_disposition=obs_value_coded_list_from_temp(encounter_id,'PIH','8620','en');
+UPDATE mch_delivery_form SET maternal_outcome_date=obs_value_datetime_from_temp_using_concept_id(encounter_id,@pih_3800) ;
+UPDATE mch_delivery_form SET maternal_disposition=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_8620,'en');
 
-UPDATE mch_delivery_form SET hcw_delivery=obs_value_text_from_temp(encounter_id,'PIH','6592');
-UPDATE mch_delivery_form SET hcw_type=obs_value_coded_list_from_temp(encounter_id,'PIH','14411','en');
+UPDATE mch_delivery_form SET hcw_delivery=obs_value_text_from_temp_using_concept_id(encounter_id,@pih_6592);
+UPDATE mch_delivery_form SET hcw_type=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_14411,'en');
 
 DROP TEMPORARY TABLE IF EXISTS pac_type_values;
 CREATE TEMPORARY TABLE pac_type_values

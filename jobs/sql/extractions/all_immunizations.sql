@@ -131,7 +131,9 @@ set i.emr_id = e.emr_id,
 
 update temp_immunizations t set immunization = concept_name(value_coded, @locale);
 update temp_immunizations t set immunization_date = obs_from_group_id_value_datetime(obs_group_id, 'PIH','10170');
-update temp_immunizations t set immunization_sequence_number = obs_from_group_id_value_numeric(obs_group_id, 'PIH','10157');
+set @pih_10157 = concept_from_mapping('PIH','10157');
+
+update temp_immunizations t set immunization_sequence_number = obs_from_group_id_value_numeric_using_concept_id(obs_group_id, @pih_10157);
 
 select 
 concat(@partition, '-', obs_group_id) as obs_id,
