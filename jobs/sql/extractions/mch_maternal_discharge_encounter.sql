@@ -1,6 +1,6 @@
 SET @partition = '${partitionNum}';
-select encounter_type_id  into @disch_enc
-from encounter_type et where uuid='2110a810-db62-4914-ba95-604b96010164';
+set @disch_enc = (select encounter_type_id
+from encounter_type et where uuid='2110a810-db62-4914-ba95-604b96010164');
 
 
 drop temporary table if exists temp_disch_encs;
