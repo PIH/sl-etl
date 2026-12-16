@@ -193,25 +193,39 @@ UPDATE mch_delivery_form SET exit_date=obs_value_datetime_from_temp_using_concep
 
 
 
-update mch_delivery_form e
-set e.primary_diagnosis = (
-	SELECT 
-	group_concat(distinct obs_from_group_id_value_coded_list_using_concept_id(obs_group_id, @pih_diagnosis,'en') order by obs_from_group_id_value_coded_list_using_concept_id(obs_group_id, @pih_diagnosis,'en') separator ' | ')	
-	FROM temp_obs
-	WHERE concept_id = concept_from_mapping('PIH','7537')
-	AND value_coded = concept_from_mapping('PIH','7534')
-	AND encounter_id= e.encounter_id 
-);
+-- each diagnosis obs group's coded diagnosis, grouped once (P6); group members share their encounter, so temp_obs holds them
+set @dx_order = concept_from_mapping('PIH','7537');
+set @dx_order_primary = concept_from_mapping('PIH','7534');
+set @dx_certainty = concept_from_mapping('PIH','1379');
+set @dx_certainty_confirmed = concept_from_mapping('PIH','1345');
+drop temporary table if exists temp_dx_group;
+create temporary table temp_dx_group (obs_group_id int primary key, diagnosis text)
+select obs_group_id,
+       group_concat(distinct concept_name(value_coded,'en') order by concept_name(value_coded,'en') separator ' | ') as diagnosis
+from temp_obs
+where concept_id = @pih_diagnosis
+and obs_group_id is not null
+group by obs_group_id;
 
 update mch_delivery_form e
-set e.confirmed_diagnoses = (
-	SELECT 
-	group_concat(distinct obs_from_group_id_value_coded_list_using_concept_id(obs_group_id, @pih_diagnosis,'en') order by obs_from_group_id_value_coded_list_using_concept_id(obs_group_id, @pih_diagnosis,'en') separator ' | ')	
-	FROM temp_obs
-	WHERE concept_id = concept_from_mapping('PIH','1379')
-	AND value_coded = concept_from_mapping('PIH','1345')
-	AND encounter_id= e.encounter_id 
-);
+inner join
+	(select o.encounter_id, group_concat(distinct g.diagnosis order by g.diagnosis separator ' | ') as diagnoses
+	from temp_obs o
+	inner join temp_dx_group g on g.obs_group_id = o.obs_group_id
+	where o.concept_id = @dx_order
+	and o.value_coded = @dx_order_primary
+	group by o.encounter_id) d on d.encounter_id = e.encounter_id
+set e.primary_diagnosis = d.diagnoses;
+
+update mch_delivery_form e
+inner join
+	(select o.encounter_id, group_concat(distinct g.diagnosis order by g.diagnosis separator ' | ') as diagnoses
+	from temp_obs o
+	inner join temp_dx_group g on g.obs_group_id = o.obs_group_id
+	where o.concept_id = @dx_certainty
+	and o.value_coded = @dx_certainty_confirmed
+	group by o.encounter_id) d on d.encounter_id = e.encounter_id
+set e.confirmed_diagnoses = d.diagnoses;
 
 
 UPDATE mch_delivery_form SET clinical_note=obs_value_text_from_temp_using_concept_id(encounter_id,@pih_1364);
