@@ -531,6 +531,8 @@ update temp_mh_diagnosis d set noncoded_obs_id =
   (select o2.obs_id from temp_obs o2 where o2.encounter_id = d.encounter_id and o2.concept_id = @diagnosis
    and o2.value_coded = @other_diagnosis order by o2.obs_datetime desc, o2.obs_id desc limit 1);
 
+create index temp_obs_encs_oi on temp_obs(obs_id);
+
 update temp_mh t
 inner join temp_mh_diagnosis d on d.encounter_id = t.encounter_id
 left outer join temp_obs o on o.obs_id = d.noncoded_obs_id

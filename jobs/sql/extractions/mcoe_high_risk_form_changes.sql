@@ -264,6 +264,8 @@ inner join temp_hrc_fb_old fo on fo.obs_id = f.old_obs_id and fo.n = 1
 inner join temp_hrc_fb_new fn on fn.obs_id = f.new_obs_id and fn.n = 1
 set v.successor_obs_id = f.new_obs_id;
 
+create index thrc_vo_successor on temp_hrc_voided_obs(successor_obs_id);
+
 -- new obs that are fallback replacements are not added later
 update temp_hrc_late_obs n
 inner join temp_hrc_voided_obs v on v.successor_obs_id = n.obs_id
