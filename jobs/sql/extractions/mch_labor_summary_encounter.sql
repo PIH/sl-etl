@@ -169,7 +169,8 @@ UPDATE temp_labor_encs t SET total_duration_labor =
          else ifnull(t_total_hour,0) + (ifnull(t_total_minute,0)/60)
     end;
 UPDATE temp_labor_encs t SET breastfeeding_initiation_datetime = obs_value_datetime_from_temp_using_concept_id(encounter_id, @pih_21116);
-UPDATE temp_labor_encs t SET partogram_uploaded = (select count(o.obs_id) > 0 from temp_obs o where o.encounter_id = t.encounter_id and o.concept_id = concept_from_mapping('PIH', '13756'));
+set @partogram = concept_from_mapping('PIH', '13756');
+UPDATE temp_labor_encs t SET partogram_uploaded = (select count(o.obs_id) > 0 from temp_obs o where o.encounter_id = t.encounter_id and o.concept_id = @partogram);
 UPDATE temp_labor_encs t SET age_at_encounter = AGE_AT_ENC(patient_id, encounter_id);
 UPDATE temp_labor_encs t SET uterotonic_after_birth = obs_value_coded_as_boolean_from_temp_using_concept_id(encounter_id, @pih_14373);
 UPDATE temp_labor_encs t SET uterotonic_datetime = obs_value_datetime_from_temp_using_concept_id(encounter_id, @pih_21403);
