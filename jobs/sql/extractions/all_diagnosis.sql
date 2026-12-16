@@ -104,10 +104,25 @@ SELECT DISTINCT patient_id FROM all_diagnosis;
 CREATE INDEX temp_dx_patient_pi ON temp_dx_patient(patient_id);
 
 -- Populate patient info
+-- primary identifiers read once (P6), then the preferred, then latest, as patient_identifier() picks it
 set @primary_emr_id = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
-UPDATE temp_dx_patient
-SET patient_primary_id = patient_identifier(patient_id,@primary_emr_id),
-    gender = gender(patient_id);
+DROP TEMPORARY TABLE IF EXISTS temp_dx_identifiers;
+CREATE TEMPORARY TABLE temp_dx_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+SELECT i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+FROM patient_identifier i
+INNER JOIN patient_identifier_type it ON it.patient_identifier_type_id = i.identifier_type
+INNER JOIN temp_dx_patient t ON t.patient_id = i.patient_id
+WHERE (it.name = @primary_emr_id OR it.uuid = @primary_emr_id)
+AND i.voided = 0;
+
+UPDATE temp_dx_patient t
+SET t.patient_primary_id =
+	(SELECT i.identifier FROM temp_dx_identifiers i WHERE i.patient_id = t.patient_id
+	ORDER BY i.preferred DESC, i.date_created DESC, i.patient_identifier_id DESC LIMIT 1);
+
+UPDATE temp_dx_patient t
+JOIN person p ON p.person_id = t.patient_id AND p.voided = 0
+SET t.gender = p.gender;
 
 -- registration location: each patient's first registration encounter, found in one grouped pass, as loc_registered() picks it (P6)
 set @registration_enc_type = (select encounter_type_id from encounter_type where uuid = '873f968a-73a8-4f9c-ac78-9f4778b751b6');
@@ -123,7 +138,8 @@ group by e.patient_id;
 update temp_dx_patient t
 inner join temp_first_registration r on r.patient_id = t.patient_id
 inner join encounter e on e.encounter_id = r.encounter_id
-set t.loc_registered = location_name(e.location_id);
+inner join location l on l.location_id = e.location_id
+set t.loc_registered = l.name;
 
 -- unknown patients: those with a non-voided "Unknown patient" attribute, read once, as unknown_patient() finds them (P6)
 set @unknown_patient_type = (select person_attribute_type_id from person_attribute_type where name = 'Unknown patient');
@@ -143,9 +159,25 @@ JOIN person p ON p.person_id = t.patient_id
 SET t.birthdate = p.birthdate,
     t.birthdate_estimated = p.birthdate_estimated;
 
-UPDATE temp_dx_patient
-SET district = person_address_county_district(patient_id),
-    chiefdom = person_address_state_province(patient_id);
+-- addresses read once (P6), then the preferred, then latest, as person_address_county_district()
+-- and person_address_state_province() pick it
+DROP TEMPORARY TABLE IF EXISTS temp_dx_addresses;
+CREATE TEMPORARY TABLE temp_dx_addresses (index (person_id, preferred, date_created, person_address_id))
+SELECT a.person_id, a.preferred, a.date_created, a.person_address_id, a.county_district, a.state_province
+FROM person_address a
+INNER JOIN temp_dx_patient t ON t.patient_id = a.person_id
+WHERE a.voided = 0;
+
+-- one update per column: a temporary table can be opened only once per statement
+UPDATE temp_dx_patient t
+SET t.district =
+	(SELECT a.county_district FROM temp_dx_addresses a WHERE a.person_id = t.patient_id
+	ORDER BY a.preferred DESC, a.date_created DESC, a.person_address_id DESC LIMIT 1);
+
+UPDATE temp_dx_patient t
+SET t.chiefdom =
+	(SELECT a.state_province FROM temp_dx_addresses a WHERE a.person_id = t.patient_id
+	ORDER BY a.preferred DESC, a.date_created DESC, a.person_address_id DESC LIMIT 1);
 
 UPDATE all_diagnosis d 
 inner join temp_dx_patient t on t.patient_id = d.patient_id
@@ -179,17 +211,53 @@ SELECT DISTINCT patient_id, encounter_id FROM all_diagnosis;
 CREATE INDEX temp_dx_encounter_ei ON temp_dx_encounter(encounter_id);
 
 -- Populate encounter info
-UPDATE temp_dx_encounter
-SET encounter_location = encounter_location_name(encounter_id),
-    provider = provider(encounter_id),
-    age_at_encounter = age_at_enc(patient_id, encounter_id);
+UPDATE temp_dx_encounter t
+JOIN encounter e ON e.encounter_id = t.encounter_id
+JOIN location l ON l.location_id = e.location_id
+SET t.encounter_location = l.name;
 
+-- as age_at_enc() computes it: the encounter's patient, if it is the diagnosis' patient
+UPDATE temp_dx_encounter t
+JOIN encounter e ON e.encounter_id = t.encounter_id
+JOIN person p ON p.person_id = e.patient_id AND p.person_id = t.patient_id
+SET t.age_at_encounter = TIMESTAMPDIFF(YEAR, p.birthdate, e.encounter_datetime);
+
+-- provider: the encounter's first provider with a name, then that person's first name, as provider() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_dx_providers;
+CREATE TEMPORARY TABLE temp_dx_providers (index (encounter_id, encounter_provider_id, person_name_id))
+SELECT ep.encounter_id, ep.encounter_provider_id, pn.person_name_id, CONCAT(pn.given_name, ' ', pn.family_name) AS provider_name
+FROM (SELECT DISTINCT encounter_id FROM temp_dx_encounter) x
+INNER JOIN encounter_provider ep ON ep.encounter_id = x.encounter_id
+INNER JOIN provider pv ON pv.provider_id = ep.provider_id
+INNER JOIN person_name pn ON pn.person_id = pv.person_id AND pn.voided = 0
+WHERE ep.voided = 0;
+
+UPDATE temp_dx_encounter t
+SET t.provider =
+	(SELECT p.provider_name FROM temp_dx_providers p WHERE p.encounter_id = t.encounter_id
+	ORDER BY p.encounter_provider_id, p.person_name_id LIMIT 1);
+
+-- entered by: the creators' names read once, then the preferred, then latest, as person_name() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_dx_creator_names;
+CREATE TEMPORARY TABLE temp_dx_creator_names (index (person_id, preferred, date_created, person_name_id))
+SELECT pn.person_id, pn.preferred, pn.date_created, pn.person_name_id, CONCAT(pn.given_name, ' ', pn.family_name) AS name
+FROM (SELECT DISTINCT u.person_id
+      FROM temp_dx_encounter t
+      JOIN encounter e ON e.encounter_id = t.encounter_id
+      JOIN users u ON u.user_id = e.creator) c
+INNER JOIN person_name pn ON pn.person_id = c.person_id
+WHERE pn.voided = 0;
+
+-- encounter type: the name of a non-retired type, as encounterName() finds it
 UPDATE temp_dx_encounter t
 JOIN encounter e ON e.encounter_id = t.encounter_id
 JOIN users u ON u.user_id = e.creator
-SET t.entered_by = person_name(u.person_id),
+LEFT JOIN encounter_type et ON et.encounter_type_id = e.encounter_type AND et.retired = 0
+SET t.entered_by =
+	(SELECT n.name FROM temp_dx_creator_names n WHERE n.person_id = u.person_id
+	ORDER BY n.preferred DESC, n.date_created DESC, n.person_name_id DESC LIMIT 1),
     t.visit_id = e.visit_id,
-    t.encounter_type = encounterName(e.encounter_type),
+    t.encounter_type = et.name,
     t.date_created = e.date_created;
 
 UPDATE all_diagnosis d 
@@ -269,13 +337,26 @@ SELECT DISTINCT diagnosis_concept FROM all_diagnosis;
 
 CREATE INDEX temp_dx_patient_dc ON temp_dx_concept(diagnosis_concept);
 
-UPDATE temp_dx_concept
-SET icd10_code = retrieveICD10(diagnosis_concept);
+-- ICD-10 code: the diagnosis' ICD-10-WHO codes read once, SAME-AS mappings first, then by code, as retrieveICD10()
+-- picks it (concept_map_id added to break ties, which can only be between equal codes)
+DROP TEMPORARY TABLE IF EXISTS temp_dx_icd10;
+CREATE TEMPORARY TABLE temp_dx_icd10 (index (concept_id, same_as_rank, code, concept_map_id))
+SELECT crm.concept_id, IF(cmt.uuid = '35543629-7d8c-11e1-909d-c80aa9edcf4e', 0, 1) AS same_as_rank, crt.code, crm.concept_map_id
+FROM temp_dx_concept t
+INNER JOIN concept_reference_map crm ON crm.concept_id = t.diagnosis_concept
+INNER JOIN concept_reference_term crt ON crt.concept_reference_term_id = crm.concept_reference_term_id
+INNER JOIN concept_reference_source crs ON crs.concept_source_id = crt.concept_source_id AND crs.retired = 0
+INNER JOIN concept_map_type cmt ON cmt.concept_map_type_id = crm.concept_map_type_id
+WHERE crt.retired = 0
+AND crs.name = 'ICD-10-WHO';
+
+UPDATE temp_dx_concept t
+SET t.icd10_code =
+	(SELECT i.code FROM temp_dx_icd10 i WHERE i.concept_id = t.diagnosis_concept
+	ORDER BY i.same_as_rank, i.code, i.concept_map_id LIMIT 1);
 
 -- Flags
-SELECT concept_id INTO @non_diagnoses
-FROM concept
-WHERE uuid = 'a2d2124b-fc2e-4aa2-ac87-792d4205dd8d';
+SET @non_diagnoses = (SELECT concept_id FROM concept WHERE uuid = 'a2d2124b-fc2e-4aa2-ac87-792d4205dd8d');
 
 SET @set_notifiable = concept_from_mapping('PIH', '8612');
 SET @set_womens_health = concept_from_mapping('PIH', '7957');
@@ -287,17 +368,32 @@ SET @set_ncd = concept_from_mapping('PIH', '7935');
 SET @set_ed = concept_from_mapping('PIH', '7934');
 SET @set_age_restricted = concept_from_mapping('PIH', '7677');
 SET @set_oncology = concept_from_mapping('PIH', '8934');
-UPDATE temp_dx_concept SET notifiable = concept_in_set(diagnosis_concept, @set_notifiable);
-UPDATE temp_dx_concept SET womens_health = concept_in_set(diagnosis_concept, @set_womens_health);
-UPDATE temp_dx_concept SET urgent = concept_in_set(diagnosis_concept, @set_urgent);
-UPDATE temp_dx_concept SET psychological = concept_in_set(diagnosis_concept, @set_psychological);
-UPDATE temp_dx_concept SET pediatric = concept_in_set(diagnosis_concept, @set_pediatric);
-UPDATE temp_dx_concept SET outpatient = concept_in_set(diagnosis_concept, @set_outpatient);
-UPDATE temp_dx_concept SET ncd = concept_in_set(diagnosis_concept, @set_ncd);
-UPDATE temp_dx_concept SET non_diagnosis = concept_in_set(diagnosis_concept, @non_diagnoses);
-UPDATE temp_dx_concept SET ed = concept_in_set(diagnosis_concept, @set_ed);
-UPDATE temp_dx_concept SET age_restricted = concept_in_set(diagnosis_concept, @set_age_restricted);
-UPDATE temp_dx_concept SET oncology = concept_in_set(diagnosis_concept, @set_oncology);
+-- each set's members, and the members of its member sets, found once (concept_in_set() looked them up per concept);
+-- the flag is 1 for a member, NULL otherwise, as concept_in_set() returned
+DROP TEMPORARY TABLE IF EXISTS temp_dx_set_members;
+CREATE TEMPORARY TABLE temp_dx_set_members (concept_set INT, concept_id INT, PRIMARY KEY (concept_id, concept_set))
+SELECT cs.concept_set, cs.concept_id
+FROM concept_set cs
+WHERE cs.concept_set IN (@set_notifiable, @set_womens_health, @set_urgent, @set_psychological, @set_pediatric, @set_outpatient,
+                         @set_ncd, @non_diagnoses, @set_ed, @set_age_restricted, @set_oncology)
+UNION
+SELECT cs.concept_set, cs2.concept_id
+FROM concept_set cs
+INNER JOIN concept_set cs2 ON cs2.concept_set = cs.concept_id
+WHERE cs.concept_set IN (@set_notifiable, @set_womens_health, @set_urgent, @set_psychological, @set_pediatric, @set_outpatient,
+                         @set_ncd, @non_diagnoses, @set_ed, @set_age_restricted, @set_oncology);
+
+UPDATE temp_dx_concept t JOIN temp_dx_set_members m ON m.concept_id = t.diagnosis_concept AND m.concept_set = @set_notifiable SET t.notifiable = 1;
+UPDATE temp_dx_concept t JOIN temp_dx_set_members m ON m.concept_id = t.diagnosis_concept AND m.concept_set = @set_womens_health SET t.womens_health = 1;
+UPDATE temp_dx_concept t JOIN temp_dx_set_members m ON m.concept_id = t.diagnosis_concept AND m.concept_set = @set_urgent SET t.urgent = 1;
+UPDATE temp_dx_concept t JOIN temp_dx_set_members m ON m.concept_id = t.diagnosis_concept AND m.concept_set = @set_psychological SET t.psychological = 1;
+UPDATE temp_dx_concept t JOIN temp_dx_set_members m ON m.concept_id = t.diagnosis_concept AND m.concept_set = @set_pediatric SET t.pediatric = 1;
+UPDATE temp_dx_concept t JOIN temp_dx_set_members m ON m.concept_id = t.diagnosis_concept AND m.concept_set = @set_outpatient SET t.outpatient = 1;
+UPDATE temp_dx_concept t JOIN temp_dx_set_members m ON m.concept_id = t.diagnosis_concept AND m.concept_set = @set_ncd SET t.ncd = 1;
+UPDATE temp_dx_concept t JOIN temp_dx_set_members m ON m.concept_id = t.diagnosis_concept AND m.concept_set = @non_diagnoses SET t.non_diagnosis = 1;
+UPDATE temp_dx_concept t JOIN temp_dx_set_members m ON m.concept_id = t.diagnosis_concept AND m.concept_set = @set_ed SET t.ed = 1;
+UPDATE temp_dx_concept t JOIN temp_dx_set_members m ON m.concept_id = t.diagnosis_concept AND m.concept_set = @set_age_restricted SET t.age_restricted = 1;
+UPDATE temp_dx_concept t JOIN temp_dx_set_members m ON m.concept_id = t.diagnosis_concept AND m.concept_set = @set_oncology SET t.oncology = 1;
 
 update all_diagnosis d 
 inner join temp_dx_concept t on t.diagnosis_concept = d.diagnosis_concept
