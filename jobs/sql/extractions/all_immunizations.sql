@@ -1,22 +1,22 @@
 set @immunization = concept_from_mapping('PIH','10156');
 set @pregnancyProgramId = program('Pregnancy');
 set @partition = '${partitionNum}';
-select location_id into @anc from location where uuid = '11f5c9f9-40b8-46ad-9e7e-59473ce43246';
-select location_id into @labour from location where uuid = '11377a5b-6850-11ee-ab8d-0242ac120002';
-select location_id into @nicu from location where uuid = '0ce2f6fb-6850-11ee-ab8d-0242ac120002';
-select location_id into @pacu from location where uuid = '17596678-6850-11ee-ab8d-0242ac120002';
-select location_id into @pnc from location where uuid = 'ff0d5e73-3fe0-437f-90ba-7d605ac03dc0';
-select location_id into @quiet from location where uuid = '28660b7f-3450-4b86-b840-9670ec68235f';
-select location_id into @mccu from location where uuid = '4d7e927d-6850-11ee-ab8d-0242ac120002';
-select location_id into @postop from location where uuid = 'a39ec469-d1f9-11f0-9d46-169316be6a48';
-select location_id into @preop from location where uuid = '142de844-6850-11ee-ab8d-0242ac120002';
-select location_id into @kgh_mch from location where uuid = '5981f962-6eec-453d-89ce-2f9ac48d096f';
-select location_id into @mcoe_pharmacy from location where uuid = '550e8400-e29b-41d4-a716-446655440000';
-select location_id into @mcoe_registration from location where uuid = '07aa9943-d1fa-11f0-9d46-169316be6a48';
-select location_id into @mcoe_triage from location where uuid = 'f85feffc-fe54-4648-aa14-01ed6d30b943';
-select location_id into @mothers_dorm from location where uuid = '989a9b23-d1f9-11f0-9d46-169316be6a48';
-select location_id into @staff from location where uuid = 'adde966c-d1f9-11f0-9d46-169316be6a48';
-select location_id into @kangaroo from location where uuid = '81080213-d1f9-11f0-9d46-169316be6a48';
+set @anc = (select location_id from location where uuid = '11f5c9f9-40b8-46ad-9e7e-59473ce43246');
+set @labour = (select location_id from location where uuid = '11377a5b-6850-11ee-ab8d-0242ac120002');
+set @nicu = (select location_id from location where uuid = '0ce2f6fb-6850-11ee-ab8d-0242ac120002');
+set @pacu = (select location_id from location where uuid = '17596678-6850-11ee-ab8d-0242ac120002');
+set @pnc = (select location_id from location where uuid = 'ff0d5e73-3fe0-437f-90ba-7d605ac03dc0');
+set @quiet = (select location_id from location where uuid = '28660b7f-3450-4b86-b840-9670ec68235f');
+set @mccu = (select location_id from location where uuid = '4d7e927d-6850-11ee-ab8d-0242ac120002');
+set @postop = (select location_id from location where uuid = 'a39ec469-d1f9-11f0-9d46-169316be6a48');
+set @preop = (select location_id from location where uuid = '142de844-6850-11ee-ab8d-0242ac120002');
+set @kgh_mch = (select location_id from location where uuid = '5981f962-6eec-453d-89ce-2f9ac48d096f');
+set @mcoe_pharmacy = (select location_id from location where uuid = '550e8400-e29b-41d4-a716-446655440000');
+set @mcoe_registration = (select location_id from location where uuid = '07aa9943-d1fa-11f0-9d46-169316be6a48');
+set @mcoe_triage = (select location_id from location where uuid = 'f85feffc-fe54-4648-aa14-01ed6d30b943');
+set @mothers_dorm = (select location_id from location where uuid = '989a9b23-d1f9-11f0-9d46-169316be6a48');
+set @staff = (select location_id from location where uuid = 'adde966c-d1f9-11f0-9d46-169316be6a48');
+set @kangaroo = (select location_id from location where uuid = '81080213-d1f9-11f0-9d46-169316be6a48');
 
 
 drop temporary table if exists temp_immunizations;
@@ -73,6 +73,7 @@ insert into temp_immunizations_encounter(encounter_id)
 select distinct encounter_id from temp_immunizations;
 
 create index temp_immunizations_encounter_ei on temp_immunizations_encounter(encounter_id);
+create index temp_immunizations_encounter_pi on temp_immunizations_encounter(patient_id);
 
 update temp_immunizations_encounter t 
 inner join encounter e on t.encounter_id = e.encounter_id
@@ -85,26 +86,72 @@ set t.patient_id = e.patient_id,
 	t.encounter_type_id = e.encounter_type;
 
 set @primary_identifier = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
-UPDATE temp_immunizations_encounter t
-SET emr_id = patient_identifier(patient_id, @primary_identifier);
+-- the patients' identifiers read once (P6), then each patient's preferred, then latest, as patient_identifier() picks it
+set @primary_id_type = (select patient_identifier_type_id from patient_identifier_type where uuid = @primary_identifier);
+DROP TEMPORARY TABLE IF EXISTS temp_patient_identifiers;
+CREATE TEMPORARY TABLE temp_patient_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+SELECT i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+FROM patient_identifier i
+WHERE i.voided = 0
+AND i.identifier_type = @primary_id_type
+AND i.patient_id IN (SELECT patient_id FROM temp_immunizations_encounter);
 
 UPDATE temp_immunizations_encounter t
-SET encounter_location = location_name(location_id);
+SET t.emr_id = (SELECT i.identifier FROM temp_patient_identifiers i WHERE i.patient_id = t.patient_id
+              ORDER BY i.preferred DESC, i.date_created DESC, i.patient_identifier_id DESC LIMIT 1);
 
-UPDATE temp_immunizations_encounter
-set user_entered = person_name_of_user(creator);
+UPDATE temp_immunizations_encounter t
+INNER JOIN location l ON l.location_id = t.location_id
+SET t.encounter_location = l.name;
 
-UPDATE temp_immunizations_encounter
-set encounter_type = encounter_type_name_from_id(encounter_type_id);
+-- the users' names read once (P6), then each user's preferred, then latest, as person_name_of_user() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_user_names;
+CREATE TEMPORARY TABLE temp_user_names (index (user_id, preferred, date_created, person_name_id))
+SELECT u.user_id, pn.preferred, pn.date_created, pn.person_name_id, pn.given_name, pn.family_name
+FROM users u
+INNER JOIN person_name pn ON pn.person_id = u.person_id AND pn.voided = 0
+WHERE u.user_id IN (SELECT creator FROM temp_immunizations_encounter);
 
-UPDATE temp_immunizations_encounter
-set provider = provider(encounter_id);
+UPDATE temp_immunizations_encounter t
+SET t.user_entered = (SELECT concat(n.given_name, ' ', n.family_name) FROM temp_user_names n WHERE n.user_id = t.creator
+                    ORDER BY n.preferred DESC, n.date_created DESC, n.person_name_id DESC LIMIT 1);
 
-UPDATE temp_immunizations_encounter
-set age_at_encounter = age_at_enc(patient_id, encounter_id);
+UPDATE temp_immunizations_encounter t
+INNER JOIN encounter_type et ON et.encounter_type_id = t.encounter_type_id
+SET t.encounter_type = et.name;
 
-UPDATE temp_immunizations_encounter
-set pregnancy_program_id = patient_program_id_from_encounter(patient_id, @pregnancyProgramId ,encounter_id);
+-- the encounters' provider names read once (P6), then the first provider's first name, as provider() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_provider_names;
+CREATE TEMPORARY TABLE temp_provider_names (index (encounter_id, encounter_provider_id, person_name_id))
+SELECT ep.encounter_id, ep.encounter_provider_id, pn.person_name_id, pn.given_name, pn.family_name
+FROM temp_immunizations_encounter t
+INNER JOIN encounter_provider ep ON ep.encounter_id = t.encounter_id AND ep.voided = 0
+INNER JOIN provider pv ON pv.provider_id = ep.provider_id
+INNER JOIN person_name pn ON pn.person_id = pv.person_id AND pn.voided = 0;
+
+UPDATE temp_immunizations_encounter t
+SET t.provider = (SELECT concat(n.given_name, ' ', n.family_name) FROM temp_provider_names n WHERE n.encounter_id = t.encounter_id
+                  ORDER BY n.encounter_provider_id, n.person_name_id LIMIT 1);
+
+-- age_at_enc(): whole years from the patient's birthdate to the encounter
+UPDATE temp_immunizations_encounter t
+INNER JOIN person p ON p.person_id = t.patient_id
+SET t.age_at_encounter = TIMESTAMPDIFF(YEAR, p.birthdate, t.encounter_datetime);
+
+-- the patients' enrollments read once (P6), then the latest enrolled on or before the encounter date and not completed
+-- before it, as patient_program_id_from_encounter() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_patient_programs;
+CREATE TEMPORARY TABLE temp_patient_programs (index (patient_id, date_enrolled, patient_program_id))
+SELECT pp.patient_id, pp.patient_program_id, pp.date_enrolled, pp.date_completed
+FROM patient_program pp
+WHERE pp.program_id = @pregnancyProgramId
+AND pp.patient_id IN (SELECT patient_id FROM temp_immunizations_encounter);
+
+UPDATE temp_immunizations_encounter t
+SET t.pregnancy_program_id = (SELECT pp.patient_program_id FROM temp_patient_programs pp WHERE pp.patient_id = t.patient_id
+                        AND date(pp.date_enrolled) <= date(t.encounter_datetime)
+                        AND (date(pp.date_completed) >= date(t.encounter_datetime) OR pp.date_completed IS NULL)
+                        ORDER BY pp.date_enrolled DESC, pp.patient_program_id DESC LIMIT 1);
 
 UPDATE temp_immunizations_encounter t 
 SET mcoe_location = 1
