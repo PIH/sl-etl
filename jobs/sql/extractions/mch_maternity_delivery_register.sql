@@ -19,7 +19,7 @@ admission_date date,
 gravida int,
 parity int,
 gestational_age float,
-pac_type varchar(100),
+pac_type varchar(1000),
 labor_start_datetime datetime,
 presentation_position varchar(100),
 presentation_other varchar(500),
@@ -69,15 +69,6 @@ create index temp_obs_ci2 on temp_obs(obs_id);
 create index temp_obs_ci3 on temp_obs(obs_group_id,concept_id);
 create index temp_obs_ci4 on temp_obs(encounter_id, concept_id);
 
-DROP TEMPORARY TABLE if exists temp_obs_pac;
-CREATE TEMPORARY TABLE temp_obs_pac
-select o.obs_id, concept_name(value_coded,'en') pac_type, o.encounter_id, o.person_id
-from obs o inner join temp_encounter t on o.encounter_id = t.encounter_id
-where o.voided = 0
-AND o.concept_id = concept_from_mapping('PIH','14376');
-
-create index temp_obs_pac_ei on temp_obs_pac(encounter_id, person_id);
-
 INSERT INTO mch_maternity_delivery_register(patient_id, emrid, encounter_id,location,provider)
 SELECT e.patient_id,patient_identifier(e.patient_id,'1a2acce0-7426-11e5-a837-0800200c9a66'), e.encounter_id,
        encounter_location_name(e.encounter_id),provider(e.encounter_id)
@@ -87,6 +78,7 @@ UPDATE mch_maternity_delivery_register SET admission_date=obs_value_datetime_fro
 UPDATE mch_maternity_delivery_register SET gravida=obs_value_numeric_from_temp(encounter_id,'PIH','5624');
 UPDATE mch_maternity_delivery_register SET parity=obs_value_numeric_from_temp(encounter_id,'PIH','1053');
 UPDATE mch_maternity_delivery_register SET gestational_age=obs_value_numeric_from_temp(encounter_id,'PIH','14390');
+UPDATE mch_maternity_delivery_register SET pac_type=obs_value_coded_list_from_temp(encounter_id,'PIH','14376','en');
 
 UPDATE mch_maternity_delivery_register m
 SET wellbody_emr_id= patient_identifier(patient_id,'1a2acce0-7426-11e5-a837-0800200c9a66');
@@ -236,7 +228,7 @@ admission_date,
 gravida,
 parity,
 gestational_age,
-o.pac_type,
+pac_type,
 labor_start_datetime,
 presentation_position,
 presentation_other,
@@ -264,5 +256,4 @@ maternal_outcome_date,
 maternal_disposition,
 hcw_delivery,
 hcw_type
-FROM mch_maternity_delivery_register t
-INNER JOIN temp_obs_pac o ON t.encounter_id=o.encounter_id AND t.patient_id=o.person_id;
+FROM mch_maternity_delivery_register t;
