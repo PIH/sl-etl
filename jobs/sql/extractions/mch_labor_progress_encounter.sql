@@ -320,8 +320,12 @@ from (select distinct patient_id from temp_labor_encs) p;
 -- 8. Fill every column in ONE update (was ~45 UPDATEs)
 --    Column types are unchanged, so rounding/truncation is the same.
 -- ---------------------------------------------------------------
+-- user_entered holds the creator id until here; replaced in its own statement, as joining on the column the same
+-- UPDATE sets fails on 8.4 in strict mode ("Truncated incorrect DOUBLE value")
 update temp_labor_encs t
-left join temp_labor_users u   on u.user_id      = t.user_entered      -- holds the creator id at this point
+set t.user_entered = (select u.user_name from temp_labor_users u where u.user_id = t.user_entered);
+
+update temp_labor_encs t
 left join temp_labor_emr em    on em.patient_id  = t.patient_id
 left join encounter e          on e.encounter_id = t.encounter_id
 left join location loc         on loc.location_id = e.location_id
@@ -329,8 +333,7 @@ left join temp_labor_values v  on v.encounter_id = t.encounter_id
 left join temp_labor_lists ls  on ls.encounter_id = t.encounter_id
 left join temp_fhr f           on f.encounter_id = t.encounter_id
 left join temp_partogram pg    on pg.patient_id  = t.patient_id
-set t.user_entered            = u.user_name,
-    t.provider                = provider(t.encounter_id),
+set t.provider                = provider(t.encounter_id),
     t.emr_id                  = em.emr_id,
     t.encounter_location      = loc.name,               -- encounter_location_name() inlined
     t.pregnancy_program_id    = patient_program_id_from_encounter(t.patient_id, @pregnancyProgramId, t.encounter_id),
