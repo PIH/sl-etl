@@ -67,7 +67,8 @@ create index temp_na_ei on temp_na (encounter_id);
 
 UPDATE temp_na set user_entered = person_name_of_user(user_entered);
 UPDATE temp_na SET admitting_clinician = provider(encounter_id);
-UPDATE temp_na  SET emr_id = patient_identifier(patient_id, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType'));
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
+UPDATE temp_na  SET emr_id = patient_identifier(patient_id, @primary_emr_uuid);
 UPDATE temp_na SET encounter_location=encounter_location_name(encounter_id);
 UPDATE temp_na t SET admitting_clinician = provider_name_of_type(encounter_id, @consulting_clinician, 0);
 UPDATE temp_na t SET admitted_to = encounter_location;

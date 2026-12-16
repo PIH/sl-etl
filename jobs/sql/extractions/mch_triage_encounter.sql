@@ -44,8 +44,9 @@ set user_entered = person_name_of_user(user_entered);
 UPDATE temp_mch_triage
 SET provider = provider(encounter_id);
 
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
 UPDATE temp_mch_triage t
-SET emr_id = patient_identifier(patient_id, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType'));
+SET emr_id = patient_identifier(patient_id, @primary_emr_uuid);
 
 UPDATE temp_mch_triage
 SET encounter_location=location_name(location_id);

@@ -103,8 +103,9 @@ where o.voided = 0;
 
 create index temp_obs_ci3 on temp_obs(encounter_id, concept_id,value_coded);
 
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
 INSERT INTO mch_delivery_form(patient_id, emr_id, encounter_id,encounter_location,provider,encounter_datetime, visit_id, datetime_entered, creator)
-SELECT e.patient_id,patient_identifier(patient_id, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType')), e.encounter_id,
+SELECT e.patient_id,patient_identifier(patient_id, @primary_emr_uuid), e.encounter_id,
        encounter_location_name(e.encounter_id),provider(e.encounter_id), encounter_datetime, visit_id, date_created, creator
 FROM temp_encounter e;
 

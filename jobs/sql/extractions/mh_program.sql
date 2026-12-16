@@ -50,11 +50,12 @@ index_asc int,
 index_desc int
 );
 
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
 insert into temp_mentalhealth_program (patient_id, patient_program_id, prog_location_id, emr_id, gender, date_enrolled, date_completed, number_of_days_in_care, program_status_outcome)
 select patient_id,
 	   patient_program_id,
        location_id,
-	   patient_identifier(patient_id, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType')),
+	   patient_identifier(patient_id, @primary_emr_uuid),
        gender(patient_id),
 	   date(date_enrolled),
        date(date_completed),

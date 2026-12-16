@@ -55,7 +55,8 @@ emr_id							VARCHAR(25)
 INSERT INTO temp_identifiers(patient_id)
 select distinct patient_id from temp_vitals;
 
-update temp_identifiers t set emr_id  = patient_identifier(patient_id, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType'));	
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
+update temp_identifiers t set emr_id  = patient_identifier(patient_id, @primary_emr_uuid);	
 
 CREATE INDEX temp_identifiers_p ON temp_identifiers (patient_id);
 

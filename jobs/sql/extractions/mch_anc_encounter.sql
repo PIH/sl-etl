@@ -96,8 +96,9 @@ set user_entered = person_name_of_user(user_entered);
 UPDATE temp_anc_encs
 SET provider = provider(encounter_id);
 
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
 UPDATE temp_anc_encs t
-SET emr_id = patient_identifier(patient_id, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType'));
+SET emr_id = patient_identifier(patient_id, @primary_emr_uuid);
 
 UPDATE temp_anc_encs
 SET encounter_location=encounter_location_name(encounter_id);

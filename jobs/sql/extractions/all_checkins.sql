@@ -57,7 +57,8 @@ select distinct patient_id from temp_checkins;
 
 create index temp_patient_pi on temp_patient(patient_id);
 
-UPDATE temp_patient SET emr_id = patient_identifier(patient_id, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType'));
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
+UPDATE temp_patient SET emr_id = patient_identifier(patient_id, @primary_emr_uuid);
 
 update temp_checkins t
 inner join temp_patient p on p.patient_id = t.patient_id

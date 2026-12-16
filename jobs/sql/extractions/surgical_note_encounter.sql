@@ -92,8 +92,9 @@ UPDATE temp_surgical_note SET anesthesiologist_1  = provider_name_of_type(encoun
 UPDATE temp_surgical_note SET anesthesiologist_2  = provider_name_of_type(encounter_id, @anesthesiologist, 1);
 
 
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
 UPDATE temp_surgical_note t
-SET emr_id = patient_identifier(patient_id, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType'));
+SET emr_id = patient_identifier(patient_id, @primary_emr_uuid);
 
 UPDATE temp_surgical_note
 SET encounter_location = encounter_location_name(encounter_id);

@@ -271,7 +271,8 @@ update temp_mh SET user_entered = person_name_of_user(creator);
 update temp_mh SET encounter_location = location_name(location_id);
 
 -- demographics
-update temp_mh set emr_id = patient_identifier(patient_id, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType'));
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
+update temp_mh set emr_id = patient_identifier(patient_id, @primary_emr_uuid);
 update temp_mh set location_registered = loc_registered(patient_id);
 update temp_mh set age_at_encounter = age_at_enc(patient_id, encounter_id);
 update temp_mh set address = person_address(patient_id);

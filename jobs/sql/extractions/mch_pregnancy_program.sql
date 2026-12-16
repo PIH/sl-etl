@@ -37,7 +37,8 @@ from patient_program pp
 where pp.program_id = @pregnancy_program_id
 and voided = 0;
 
-update temp_pregnancy_program set emr_id = patient_identifier(patient_id, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType'));
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
+update temp_pregnancy_program set emr_id = patient_identifier(patient_id, @primary_emr_uuid);
 update temp_pregnancy_program set reg_location = location_name(location_id);
 update temp_pregnancy_program set outcome = concept_name(outcome_concept_id, 'en');
 

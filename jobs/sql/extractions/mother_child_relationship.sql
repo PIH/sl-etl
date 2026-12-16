@@ -38,9 +38,10 @@ update temp_mc_relation t
 inner join person p on t.patient_id = p.person_id 
 set child_dob = p.birthdate; 
 
-update temp_mc_relation set emr_id = patient_identifier(patient_id, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType'));
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
+update temp_mc_relation set emr_id = patient_identifier(patient_id, @primary_emr_uuid);
 
-update temp_mc_relation set emr_id_mother = patient_identifier(patient_id_mother, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType'));
+update temp_mc_relation set emr_id_mother = patient_identifier(patient_id_mother, @primary_emr_uuid);
 
 update temp_mc_relation set user_entered = person_name_of_user(creator);
 

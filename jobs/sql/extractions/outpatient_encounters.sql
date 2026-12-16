@@ -61,8 +61,9 @@ set user_entered = person_name_of_user(user_entered);
 UPDATE outpatient_encs
 SET provider = provider(encounter_id);
 
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
 UPDATE outpatient_encs t
-SET emr_id = patient_identifier(patient_id, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType'));
+SET emr_id = patient_identifier(patient_id, @primary_emr_uuid);
 
 UPDATE outpatient_encs
 SET encounter_location=encounter_location_name(encounter_id);

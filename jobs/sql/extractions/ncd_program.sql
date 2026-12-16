@@ -21,10 +21,11 @@ CREATE TEMPORARY TABLE ncd_program
     index_desc           int
 );
 
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
 insert into ncd_program(patient_id, patient_program_id, emr_id, program_name, date_enrolled, date_completed, final_program_status, clinical_status, user_entered)
 select  pp.patient_id,
         pp.patient_program_id,
-        patient_identifier(pp.patient_id, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType')),
+        patient_identifier(pp.patient_id, @primary_emr_uuid),
 		p.name,
 		pp.date_enrolled,
 		pp.date_completed,

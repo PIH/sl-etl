@@ -146,10 +146,11 @@ GROUP BY person_id;
 
 create index temp_mschool_card_pi on temp_mschool_card(person_id);
 
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
 INSERT INTO ncd_patient(patient_id, emr_id, 
 current_age, gender, dead, date_of_death, birthdate)
 SELECT DISTINCT patient_id,
-patient_identifier(patient_id, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType')) AS emr_id,
+patient_identifier(patient_id, @primary_emr_uuid) AS emr_id,
 current_age_in_years(patient_id),
 gender(patient_id), 
 dead(patient_id),

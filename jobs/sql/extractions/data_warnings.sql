@@ -70,10 +70,11 @@ encounter_id     int(11),
 encounter_datetime datetime,
 other_details    text);
 
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
 insert into temp_reg (patient_id,datetime_entered, creator, warning_type, other_details)
 select patient_id,date_created, creator, 'blank emr_id', concat('site: ', @sitename)
 from patient p
-where p.voided = 0 and patient_identifier(patient_id, metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType')) is null;
+where p.voided = 0 and patient_identifier(patient_id, @primary_emr_uuid) is null;
 
 insert into temp_reg (patient_id, datetime_entered, creator, warning_type)
 select patient_id, p.date_created, p.creator, 'blank birthdate'
