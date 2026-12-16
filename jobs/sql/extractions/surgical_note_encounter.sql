@@ -170,6 +170,11 @@ where o.voided = 0;
 create index temp_obs_surgical_ei   on temp_obs(encounter_id);
 create index temp_obs_surgical_eobs on temp_obs(encounter_id, obs_group_id);
 
+-- obs_value_coded_as_boolean_from_temp_using_concept_id() read obs: the same pick (latest entered) from temp_obs, which holds
+-- the encounters' non-voided obs (P6)
+set @pih_1065 = concept_from_mapping('PIH','1065');
+set @pih_1066 = concept_from_mapping('PIH','1066');
+
 -- concept mappings
 SET @surgical_service            = concept_from_mapping('PIH', 'Surgical service');
 SET @assistant_surgeon_other     = concept_from_mapping('PIH', 'Name of assistant surgeon');
@@ -219,7 +224,7 @@ UPDATE temp_surgical_note t SET wound_classification    = obs_value_coded_list_f
 UPDATE temp_surgical_note t SET ivf_type      = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @ivf_administered, 'en');
 
 -- Transfusion header
-UPDATE temp_surgical_note t SET transfusion_given = obs_value_coded_as_boolean_from_temp_using_concept_id(encounter_id, @transfusion_status);
+UPDATE temp_surgical_note t SET transfusion_given = (select case o.value_coded when @pih_1065 then 1 when @pih_1066 then 0 end from temp_obs o where o.encounter_id = t.encounter_id and o.concept_id = @transfusion_status order by o.date_created desc, o.obs_id desc limit 1);
 
 -- Transfusion subtypes: boolean presence + volume per product, joining sibling obs via shared obs_group_id
 UPDATE temp_surgical_note t
@@ -243,7 +248,7 @@ SET platelet_transfusion = IF(EXISTS(
       AND concept_id = @transfusion_of_fluid AND value_coded = @platelets), 1, 0);
 
 -- Antibiotics / VTE
-UPDATE temp_surgical_note t SET pre_op_antibiotic_given = obs_value_coded_as_boolean_from_temp_using_concept_id(encounter_id, @pre_op_antibiotic);
+UPDATE temp_surgical_note t SET pre_op_antibiotic_given = (select case o.value_coded when @pih_1065 then 1 when @pih_1066 then 0 end from temp_obs o where o.encounter_id = t.encounter_id and o.concept_id = @pre_op_antibiotic order by o.date_created desc, o.obs_id desc limit 1);
 UPDATE temp_surgical_note t SET antibiotics_given       = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @surgery_antibiotics, 'en');
 UPDATE temp_surgical_note t SET vte_prophylaxis         = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @vte_prophylaxis, 'en');
 
