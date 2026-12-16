@@ -60,25 +60,62 @@ ORDER BY    encounter_datetime desc;
 
 create index temp_labor_encs_ei on temp_encs(encounter_id);
 
--- user names, once per user
+-- user names, once per user: the creators' names read once, then each user's preferred, then latest,
+-- as person_name_of_user() picks it
+drop temporary table if exists temp_user_names;
+create temporary table temp_user_names (index (user_id, preferred, date_created, person_name_id))
+select u.user_id, pn.preferred, pn.date_created, pn.person_name_id, pn.given_name, pn.family_name
+from users u
+inner join person_name pn on pn.person_id = u.person_id and pn.voided = 0
+where u.user_id in (select creator from temp_encs);
+
 drop temporary table if exists temp_dl_users;
 create temporary table temp_dl_users
 (user_id int primary key, user_name text);
-insert into temp_dl_users
-select user_id, person_name_of_user(user_id) from users;
+insert into temp_dl_users (user_id)
+select distinct creator from temp_encs;
+update temp_dl_users u
+set u.user_name = (select concat(n.given_name, ' ', n.family_name) from temp_user_names n where n.user_id = u.user_id
+                   order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1);
 
--- one pass: program, provider, location (encounter_location_name() inlined),
+-- one pass: location (encounter_location_name() inlined),
 -- user name, mother's age (AGE_AT_ENC() inlined)
 update temp_encs t
 left join encounter e       on e.encounter_id  = t.encounter_id
 left join location l        on l.location_id   = e.location_id
 left join temp_dl_users u   on u.user_id       = t.creator
 left join person p          on p.person_id     = t.patient_id
-set t.pregnancy_program_id    = patient_program_id_from_encounter(t.patient_id, @pregnancyProgramId, t.encounter_id),
-    t.provider                = provider(t.encounter_id),
-    t.encounter_location      = l.name,
+set t.encounter_location      = l.name,
     t.user_entered            = u.user_name,
     t.mother_age_at_encounter = TIMESTAMPDIFF(YEAR, p.birthdate, e.encounter_datetime);
+
+-- the patients' enrollments read once (P6), then the latest enrolled on or before the encounter date and not completed
+-- before it, as patient_program_id_from_encounter() picks it
+drop temporary table if exists temp_patient_programs;
+create temporary table temp_patient_programs (index (patient_id, date_enrolled, patient_program_id))
+select pp.patient_id, pp.patient_program_id, pp.date_enrolled, pp.date_completed
+from patient_program pp
+where pp.program_id = @pregnancyProgramId
+and pp.patient_id in (select patient_id from temp_encs);
+
+update temp_encs t
+set t.pregnancy_program_id = (select pp.patient_program_id from temp_patient_programs pp where pp.patient_id = t.patient_id
+                        and date(pp.date_enrolled) <= date(t.encounter_datetime)
+                        and (date(pp.date_completed) >= date(t.encounter_datetime) or pp.date_completed is null)
+                        order by pp.date_enrolled desc, pp.patient_program_id desc limit 1);
+
+-- the encounters' provider names read once (P6), then the first provider's first name, as provider() picks it
+drop temporary table if exists temp_provider_names;
+create temporary table temp_provider_names (index (encounter_id, encounter_provider_id, person_name_id))
+select ep.encounter_id, ep.encounter_provider_id, pn.person_name_id, pn.given_name, pn.family_name
+from temp_encs t
+inner join encounter_provider ep on ep.encounter_id = t.encounter_id and ep.voided = 0
+inner join provider pv on pv.provider_id = ep.provider_id
+inner join person_name pn on pn.person_id = pv.person_id and pn.voided = 0;
+
+update temp_encs t
+set t.provider = (select concat(n.given_name, ' ', n.family_name) from temp_provider_names n where n.encounter_id = t.encounter_id
+                  order by n.encounter_provider_id, n.person_name_id limit 1);
 
 -- ---------------------------------------------------------------
 -- 2. Obs of these encounters: only the baby constructs and their members
@@ -157,29 +194,44 @@ set b.baby_patient_id = p.person_id;
 -- ---------------------------------------------------------------
 -- 4. EMR ids (patient_identifier() inlined): mother and baby
 -- ---------------------------------------------------------------
+-- each patient's preferred, then latest identifier of the type (by name or uuid), as patient_identifier() picks it,
+-- from the identifiers of these patients read once
+set @kgh_id_type_key = 'c09a1d24-7162-11eb-8aa6-0242ac110002';
+drop temporary table if exists temp_mother_identifiers;
+create temporary table temp_mother_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
+where (it.name = @kgh_id_type_key or it.uuid = @kgh_id_type_key)
+  and i.voided = 0
+  and i.patient_id in (select patient_id from temp_encs);
+
 drop temporary table if exists temp_dl_mother_emr;
 create temporary table temp_dl_mother_emr
 (patient_id int primary key, emr_id varchar(50));
-insert into temp_dl_mother_emr
-select p.patient_id,
-       (select i.identifier from patient_identifier i
-         inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
-         where (it.name = 'c09a1d24-7162-11eb-8aa6-0242ac110002' or it.uuid = 'c09a1d24-7162-11eb-8aa6-0242ac110002')
-           and i.voided = 0 and i.patient_id = p.patient_id
-         order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1)
-from (select distinct patient_id from temp_encs) p;
+insert into temp_dl_mother_emr (patient_id)
+select distinct patient_id from temp_encs;
+update temp_dl_mother_emr p
+set p.emr_id = (select i.identifier from temp_mother_identifiers i where i.patient_id = p.patient_id
+                order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
+
+drop temporary table if exists temp_baby_identifiers;
+create temporary table temp_baby_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
+where (it.name = @primary_emr_uuid or it.uuid = @primary_emr_uuid)
+  and i.voided = 0
+  and i.patient_id in (select baby_patient_id from temp_baby);
 
 drop temporary table if exists temp_dl_baby_emr;
 create temporary table temp_dl_baby_emr
 (patient_id int primary key, emr_id varchar(50));
-insert into temp_dl_baby_emr
-select p.baby_patient_id,
-       (select i.identifier from patient_identifier i
-         inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
-         where (it.name = @primary_emr_uuid or it.uuid = @primary_emr_uuid)
-           and i.voided = 0 and i.patient_id = p.baby_patient_id
-         order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1)
-from (select distinct baby_patient_id from temp_baby where baby_patient_id is not null) p;
+insert into temp_dl_baby_emr (patient_id)
+select distinct baby_patient_id from temp_baby where baby_patient_id is not null;
+update temp_dl_baby_emr p
+set p.emr_id = (select i.identifier from temp_baby_identifiers i where i.patient_id = p.patient_id
+                order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
 
 -- ---------------------------------------------------------------
 -- 5. Main table (same column types), one row per baby construct, ONE insert
