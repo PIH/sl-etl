@@ -107,12 +107,24 @@ CREATE TEMPORARY TABLE temp_obs_collated
 insert into temp_obs_collated
 select encounter_id,
        max(case when concept_id = @next_appt_date_concept_id then value_datetime end),
-       max(case when concept_id = @disposition_concept_id then concept_name(value_coded, @locale) end)
+       null
 from obs
 where concept_id in (@next_appt_date_concept_id, @disposition_concept_id)
   and voided = 0
   and encounter_id is not null
 group by encounter_id;
+
+-- disposition: the latest entered (highest obs_id) if an encounter has more than one
+update temp_obs_collated t
+inner join
+    (select encounter_id, max(obs_id) as obs_id
+     from obs
+     where concept_id = @disposition_concept_id
+       and voided = 0
+       and encounter_id is not null
+     group by encounter_id) d on d.encounter_id = t.encounter_id
+inner join obs o on o.obs_id = d.obs_id
+set t.disposition = concept_name(o.value_coded, @locale);
 
 -- other modifiers: distinct (encounter, creator, date) first, then usernames
 drop temporary table if exists temp_obs_modifiers;
