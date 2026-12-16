@@ -1,25 +1,25 @@
 set @partition = '${partitionNum}';
 set @sitename = '${siteName}';
 
-select encounter_type_id into @registrationEncType from encounter_type where uuid = '873f968a-73a8-4f9c-ac78-9f4778b751b6';
-select encounter_type_id into @anc_intake from encounter_type where uuid = '00e5e810-90ec-11e8-9eb6-529269fb1459';
-select encounter_type_id into @anc_followup from encounter_type where uuid = '00e5e946-90ec-11e8-9eb6-529269fb1459';
-select encounter_type_id into @mch_delivery from encounter_type where uuid = '00e5ebb2-90ec-11e8-9eb6-529269fb1459';
-select encounter_type_id into @obgyn from encounter_type where uuid = 'd83e98fd-dc7b-420f-aa3f-36f648b4483d';
-select encounter_type_id into @prenatal_home_assessment from encounter_type where uuid = '91DDF969-A2D4-4603-B979-F2D6F777F4AF';
-select encounter_type_id into @maternal_post_partum_home_assessment from encounter_type where uuid = '0E7160DF-2DD1-4728-B951-641BBE4136B8';
-select encounter_type_id into @maternal_follow_up_home_assessment from encounter_type where uuid = '690670E2-A0CC-452B-854D-B95E2EAB75C9';
-select encounter_type_id into @pmtct_intake from encounter_type where uuid = '584124b9-1f10-4757-ba09-91fc9075af92';
-select encounter_type_id into @pmtct_followup from encounter_type where uuid = '95e03e7d-9aeb-4a99-bd7a-94e8591ec2c5';
-select encounter_type_id into @maternity_and_delivery_register from encounter_type where uuid = '9cc89b83-e32f-410a-947d-aeb3bda37571';
-select encounter_type_id into @labour_progress from encounter_type where uuid = 'ac5ec970-31b7-4659-9141-284bfbc13c69';
-select encounter_type_id into @labor_and_delivery_summary from encounter_type where uuid = 'fec2cc56-e35f-42e1-8ae3-017142c1ca59';
-select encounter_type_id into @sierra_leone_maternal_check_in from encounter_type where uuid = '251c03fa-a9dc-4157-855f-b016f4fae9ab';
-select encounter_type_id into @maternal_discharge from encounter_type where uuid = '2110a810-db62-4914-ba95-604b96010164';
-select encounter_type_id into @sierra_leone_maternal_triage from encounter_type where uuid = 'f1652c4a-6f24-432f-9441-e58641f9c01a';
-select encounter_type_id into @sierra_leone_mch_triage from encounter_type where uuid = '41911448-71a1-43d7-bba8-dc86339850da';
-select encounter_type_id into @postpartum_progress from encounter_type where uuid = '37f04ddf-9653-4a02-98b4-1c23734c2f15';
-select encounter_type_id into @sierra_leone_maternal_admission from encounter_type where uuid = '0ef67d23-0cf4-4a3e-8617-ac9d55bdd005';
+set @registrationEncType = (select encounter_type_id from encounter_type where uuid = '873f968a-73a8-4f9c-ac78-9f4778b751b6');
+set @anc_intake = (select encounter_type_id from encounter_type where uuid = '00e5e810-90ec-11e8-9eb6-529269fb1459');
+set @anc_followup = (select encounter_type_id from encounter_type where uuid = '00e5e946-90ec-11e8-9eb6-529269fb1459');
+set @mch_delivery = (select encounter_type_id from encounter_type where uuid = '00e5ebb2-90ec-11e8-9eb6-529269fb1459');
+set @obgyn = (select encounter_type_id from encounter_type where uuid = 'd83e98fd-dc7b-420f-aa3f-36f648b4483d');
+set @prenatal_home_assessment = (select encounter_type_id from encounter_type where uuid = '91DDF969-A2D4-4603-B979-F2D6F777F4AF');
+set @maternal_post_partum_home_assessment = (select encounter_type_id from encounter_type where uuid = '0E7160DF-2DD1-4728-B951-641BBE4136B8');
+set @maternal_follow_up_home_assessment = (select encounter_type_id from encounter_type where uuid = '690670E2-A0CC-452B-854D-B95E2EAB75C9');
+set @pmtct_intake = (select encounter_type_id from encounter_type where uuid = '584124b9-1f10-4757-ba09-91fc9075af92');
+set @pmtct_followup = (select encounter_type_id from encounter_type where uuid = '95e03e7d-9aeb-4a99-bd7a-94e8591ec2c5');
+set @maternity_and_delivery_register = (select encounter_type_id from encounter_type where uuid = '9cc89b83-e32f-410a-947d-aeb3bda37571');
+set @labour_progress = (select encounter_type_id from encounter_type where uuid = 'ac5ec970-31b7-4659-9141-284bfbc13c69');
+set @labor_and_delivery_summary = (select encounter_type_id from encounter_type where uuid = 'fec2cc56-e35f-42e1-8ae3-017142c1ca59');
+set @sierra_leone_maternal_check_in = (select encounter_type_id from encounter_type where uuid = '251c03fa-a9dc-4157-855f-b016f4fae9ab');
+set @maternal_discharge = (select encounter_type_id from encounter_type where uuid = '2110a810-db62-4914-ba95-604b96010164');
+set @sierra_leone_maternal_triage = (select encounter_type_id from encounter_type where uuid = 'f1652c4a-6f24-432f-9441-e58641f9c01a');
+set @sierra_leone_mch_triage = (select encounter_type_id from encounter_type where uuid = '41911448-71a1-43d7-bba8-dc86339850da');
+set @postpartum_progress = (select encounter_type_id from encounter_type where uuid = '37f04ddf-9653-4a02-98b4-1c23734c2f15');
+set @sierra_leone_maternal_admission = (select encounter_type_id from encounter_type where uuid = '0ef67d23-0cf4-4a3e-8617-ac9d55bdd005');
 
 -- encounter types that are not expected to have obs (excluded from "encounters with no observations"). (SL-1481)
 -- held in a table rather than a NOT IN list so a type missing on a server (null id) doesn't wipe out the check
@@ -79,11 +79,22 @@ encounter_id     int(11),
 encounter_datetime datetime,
 other_details    text);
 
+-- patients with a non-voided identifier of the primary type (by name or uuid, as patient_identifier() matches it),
+-- read once (P6)
 set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
+drop temporary table if exists temp_has_emr_id;
+create temporary table temp_has_emr_id (patient_id int primary key)
+select distinct i.patient_id
+from patient_identifier i
+inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
+where (it.name = @primary_emr_uuid or it.uuid = @primary_emr_uuid)
+and i.voided = 0;
+
 insert into temp_reg (patient_id,datetime_entered, creator, warning_type, other_details)
-select patient_id,date_created, creator, 'blank emr_id', concat('site: ', @sitename)
+select p.patient_id, p.date_created, p.creator, 'blank emr_id', concat('site: ', @sitename)
 from patient p
-where p.voided = 0 and patient_identifier(patient_id, @primary_emr_uuid) is null;
+left join temp_has_emr_id h on h.patient_id = p.patient_id
+where p.voided = 0 and h.patient_id is null;
 
 insert into temp_reg (patient_id, datetime_entered, creator, warning_type)
 select patient_id, p.date_created, p.creator, 'blank birthdate'
@@ -298,9 +309,21 @@ where not exists
 
 -- ------------------------ common fields
 -- emr_id
+-- the patients' identifiers read once (P6), then each patient's preferred, then latest, as patient_identifier()
+-- picks it (type by name or uuid)
 set @primary_emr_id_type_uuid =  metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
+drop temporary table if exists temp_patient_identifiers;
+create temporary table temp_patient_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
+where (it.name = @primary_emr_id_type_uuid or it.uuid = @primary_emr_id_type_uuid)
+and i.voided = 0
+and i.patient_id in (select patient_id from temp_warnings);
+
 update temp_warnings t 
-set emr_id = patient_identifier(patient_id, @primary_emr_id_type_uuid)
+set emr_id = (select i.identifier from temp_patient_identifiers i where i.patient_id = t.patient_id
+              order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1)
 where t.warning_type <> 'blank emr_id';
 
 -- visit details
@@ -313,8 +336,17 @@ set t.visit_id = v.visit_id,
 where t.encounter_id is not null;
 
 -- user entered from creator
-update temp_warnings t 
-set user_entered = person_name_of_user(creator);
+-- the users' names read once (P6), then each user's preferred, then latest, as person_name_of_user() picks it
+drop temporary table if exists temp_user_names;
+create temporary table temp_user_names (index (user_id, preferred, date_created, person_name_id))
+select u.user_id, pn.preferred, pn.date_created, pn.person_name_id, pn.given_name, pn.family_name
+from users u
+inner join person_name pn on pn.person_id = u.person_id and pn.voided = 0
+where u.user_id in (select creator from temp_warnings);
+
+update temp_warnings t
+set t.user_entered = (select concat(n.given_name, ' ', n.family_name) from temp_user_names n where n.user_id = t.creator
+                    order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1);
 
 -- event datetime (program warnings set their own above)
 update temp_warnings t
