@@ -104,14 +104,69 @@ where o.voided = 0;
 create index temp_obs_ci3 on temp_obs(encounter_id, concept_id,value_coded);
 
 set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
-INSERT INTO mch_delivery_form(patient_id, emr_id, encounter_id,encounter_location,provider,encounter_datetime, visit_id, datetime_entered, creator)
-SELECT e.patient_id,patient_identifier(patient_id, @primary_emr_uuid), e.encounter_id,
-       encounter_location_name(e.encounter_id),provider(e.encounter_id), encounter_datetime, visit_id, date_created, creator
+INSERT INTO mch_delivery_form(patient_id, encounter_id, encounter_datetime, visit_id, datetime_entered, creator)
+SELECT e.patient_id, e.encounter_id, encounter_datetime, visit_id, date_created, creator
 FROM temp_encounter e;
 create index mch_delivery_form_ei on mch_delivery_form(encounter_id);
 
-UPDATE mch_delivery_form SET pregnancy_program_id = patient_program_id_from_encounter(patient_id, @pregnancyProgramId ,encounter_id);
-UPDATE mch_delivery_form SET user_entered = person_name_of_user(creator);
+-- the patients' identifiers read once (P6), then each patient's preferred, then latest, as patient_identifier() picks it
+set @primary_emr_id_type = (select patient_identifier_type_id from patient_identifier_type where uuid = @primary_emr_uuid);
+DROP TEMPORARY TABLE IF EXISTS temp_patient_identifiers;
+CREATE TEMPORARY TABLE temp_patient_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+SELECT i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+FROM patient_identifier i
+WHERE i.voided = 0
+AND i.identifier_type = @primary_emr_id_type
+AND i.patient_id IN (SELECT patient_id FROM temp_encounter);
+
+UPDATE mch_delivery_form t
+SET t.emr_id = (SELECT i.identifier FROM temp_patient_identifiers i WHERE i.patient_id = t.patient_id
+              ORDER BY i.preferred DESC, i.date_created DESC, i.patient_identifier_id DESC LIMIT 1);
+
+UPDATE mch_delivery_form t
+INNER JOIN encounter e ON e.encounter_id = t.encounter_id
+INNER JOIN location l ON l.location_id = e.location_id
+SET t.encounter_location = l.name;
+
+-- the encounters' provider names read once (P6), then the first provider's first name, as provider() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_provider_names;
+CREATE TEMPORARY TABLE temp_provider_names (index (encounter_id, encounter_provider_id, person_name_id))
+SELECT ep.encounter_id, ep.encounter_provider_id, pn.person_name_id, pn.given_name, pn.family_name
+FROM temp_encounter t
+INNER JOIN encounter_provider ep ON ep.encounter_id = t.encounter_id AND ep.voided = 0
+INNER JOIN provider pv ON pv.provider_id = ep.provider_id
+INNER JOIN person_name pn ON pn.person_id = pv.person_id AND pn.voided = 0;
+
+UPDATE mch_delivery_form t
+SET t.provider = (SELECT concat(n.given_name, ' ', n.family_name) FROM temp_provider_names n WHERE n.encounter_id = t.encounter_id
+                  ORDER BY n.encounter_provider_id, n.person_name_id LIMIT 1);
+
+-- the patients' enrollments read once (P6), then the latest enrolled on or before the encounter date and not completed
+-- before it, as patient_program_id_from_encounter() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_patient_programs;
+CREATE TEMPORARY TABLE temp_patient_programs (index (patient_id, date_enrolled, patient_program_id))
+SELECT pp.patient_id, pp.patient_program_id, pp.date_enrolled, pp.date_completed
+FROM patient_program pp
+WHERE pp.program_id = @pregnancyProgramId
+AND pp.patient_id IN (SELECT patient_id FROM temp_encounter);
+
+UPDATE mch_delivery_form t
+SET t.pregnancy_program_id = (SELECT pp.patient_program_id FROM temp_patient_programs pp WHERE pp.patient_id = t.patient_id
+                        AND date(pp.date_enrolled) <= date(t.encounter_datetime)
+                        AND (date(pp.date_completed) >= date(t.encounter_datetime) OR pp.date_completed IS NULL)
+                        ORDER BY pp.date_enrolled DESC, pp.patient_program_id DESC LIMIT 1);
+
+-- the users' names read once (P6), then each user's preferred, then latest, as person_name_of_user() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_user_names;
+CREATE TEMPORARY TABLE temp_user_names (index (user_id, preferred, date_created, person_name_id))
+SELECT u.user_id, pn.preferred, pn.date_created, pn.person_name_id, pn.given_name, pn.family_name
+FROM users u
+INNER JOIN person_name pn ON pn.person_id = u.person_id AND pn.voided = 0
+WHERE u.user_id IN (SELECT creator FROM temp_encounter);
+
+UPDATE mch_delivery_form t
+SET t.user_entered = (SELECT concat(n.given_name, ' ', n.family_name) FROM temp_user_names n WHERE n.user_id = t.creator
+                    ORDER BY n.preferred DESC, n.date_created DESC, n.person_name_id DESC LIMIT 1);
 
 
 -- Diagnosis Attributes
