@@ -1,7 +1,7 @@
 set @partition = '${partitionNum}';
 
-SELECT relationship_type_id INTO @mother FROM relationship_type WHERE uuid = '9a4b3b84-8a9f-11e8-9a94-a6cf71072f73';
-SELECT relationship_type_id INTO @parent FROM relationship_type WHERE uuid = '8d91a210-c2cc-11de-8d13-0010c6dffd0f';
+SET @mother = (SELECT relationship_type_id FROM relationship_type WHERE uuid = '9a4b3b84-8a9f-11e8-9a94-a6cf71072f73');
+SET @parent = (SELECT relationship_type_id FROM relationship_type WHERE uuid = '8d91a210-c2cc-11de-8d13-0010c6dffd0f');
 
 drop temporary table if exists temp_mc_relation;
 create temporary table temp_mc_relation
@@ -39,11 +39,41 @@ inner join person p on t.patient_id = p.person_id
 set child_dob = p.birthdate; 
 
 set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
-update temp_mc_relation set emr_id = patient_identifier(patient_id, @primary_emr_uuid);
+-- the children's and mothers' identifiers read once (P6), then each patient's preferred, then latest,
+-- as patient_identifier() picks it
+set @primary_emr_id_type = (select patient_identifier_type_id from patient_identifier_type where uuid = @primary_emr_uuid);
+drop temporary table if exists temp_mc_patients;
+create temporary table temp_mc_patients (patient_id int primary key);
+insert ignore into temp_mc_patients select patient_id from temp_mc_relation;
+insert ignore into temp_mc_patients select patient_id_mother from temp_mc_relation;
 
-update temp_mc_relation set emr_id_mother = patient_identifier(patient_id_mother, @primary_emr_uuid);
+drop temporary table if exists temp_patient_identifiers;
+create temporary table temp_patient_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+where i.voided = 0
+and i.identifier_type = @primary_emr_id_type
+and i.patient_id in (select patient_id from temp_mc_patients);
 
-update temp_mc_relation set user_entered = person_name_of_user(creator);
+update temp_mc_relation t set emr_id =
+	(select i.identifier from temp_patient_identifiers i where i.patient_id = t.patient_id
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
+
+update temp_mc_relation t set emr_id_mother =
+	(select i.identifier from temp_patient_identifiers i where i.patient_id = t.patient_id_mother
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
+
+-- the creators' names read once (P6), then each user's preferred, then latest, as person_name_of_user() picks it
+drop temporary table if exists temp_user_names;
+create temporary table temp_user_names (index (user_id, preferred, date_created, person_name_id))
+select u.user_id, pn.preferred, pn.date_created, pn.person_name_id, pn.given_name, pn.family_name
+from users u
+inner join person_name pn on pn.person_id = u.person_id and pn.voided = 0
+where u.user_id in (select creator from temp_mc_relation);
+
+update temp_mc_relation t set user_entered =
+	(select concat(n.given_name, ' ', n.family_name) from temp_user_names n where n.user_id = t.creator
+	order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1);
 
 update temp_mc_relation t
 inner join person p on p.person_id = t.patient_id
