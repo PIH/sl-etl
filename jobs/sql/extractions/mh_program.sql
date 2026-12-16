@@ -82,9 +82,9 @@ set emr_id = (select i.identifier from temp_mh_program_identifiers i where i.pat
 	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
 
 -- exclude test patients
+set @test_patient_attr = (select person_attribute_type_id from person_attribute_type where name = "Test Patient");
 delete from temp_mentalhealth_program where
-patient_id IN (SELECT person_id FROM person_attribute WHERE value = 'true' AND person_attribute_type_id = (select
-person_attribute_type_id from person_attribute_type where name = "Test Patient")
+patient_id IN (SELECT person_id FROM person_attribute WHERE value = 'true' AND person_attribute_type_id = @test_patient_attr
                          AND voided = 0)
 ;
 
