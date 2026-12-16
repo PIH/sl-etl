@@ -656,7 +656,7 @@ create temporary table temp_obs
 select o.obs_id, o.voided ,o.obs_group_id , o.encounter_id, o.person_id, o.concept_id, o.value_coded, o.value_numeric, o.value_text,o.value_datetime, o.comments, o.date_created 
 ,o.obs_datetime
 from obs o
-inner join temp_ncd t on t.encounter_id = o.encounter_id
+inner join (select distinct encounter_id from temp_ncd) t on t.encounter_id = o.encounter_id
 where o.voided = 0 
 ;
 
@@ -1266,15 +1266,19 @@ UPDATE temp_ncd t
 INNER JOIN order_hb1ac o ON t.encounter_id=o.encounter_id
 SET t.lab_order_hba1c= o.lab_order_hba1c;
 
--- lab tests
+-- lab tests: the encounters' test orders grouped once, not a subquery on orders per encounter (P6)
+drop temporary table if exists temp_ncd_lab_tests;
+create temporary table temp_ncd_lab_tests (encounter_id int primary key, lab_tests_ordered text)
+select o.encounter_id, GROUP_CONCAT(concept_name(o.concept_id,@locale) order by o.order_id SEPARATOR '|') as lab_tests_ordered
+from orders o
+inner join (select distinct encounter_id from temp_ncd) t on t.encounter_id = o.encounter_id
+where o.voided = 0
+and o.order_type_id = @testOrder
+group by o.encounter_id;
+
 update temp_ncd t
-set lab_tests_ordered = 
-	(select GROUP_CONCAT(concept_name(o.concept_id,@locale) order by o.order_id SEPARATOR '|')
-	from orders o
-	where o.encounter_id = t.encounter_id 
-	and voided = 0
-	and o.order_type_id = @testOrder
-	group by encounter_id);
+inner join temp_ncd_lab_tests l on l.encounter_id = t.encounter_id
+set t.lab_tests_ordered = l.lab_tests_ordered;
 
 -- The ascending/descending indexes are calculated ordering on the encounter date:
 -- 1 + the number of the patient's encounters that come before it in that order,
