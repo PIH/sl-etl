@@ -21,7 +21,7 @@ set @primary_identifier = metadata_uuid('org.openmrs.module.emrapi', 'emr.primar
 set @disposition_concept_id = concept_from_mapping('PIH', '8620');
 set @death_concept_id       = concept_from_mapping('PIH', 'DEATH');   -- Death answer (also PIH:8619, CIEL:159)
 
-select location_id into @nicu_location from location where uuid = '0ce2f6fb-6850-11ee-ab8d-0242ac120002';
+set @nicu_location = (select location_id from location where uuid = '0ce2f6fb-6850-11ee-ab8d-0242ac120002');
 
 -- MCOE locations (same list as all_encounters.sql / encounter_change_summary.sql)
 drop temporary table if exists temp_hrc_mcoe_locations;
@@ -63,8 +63,8 @@ select encounter_type_id from encounter_type where uuid in (
  '153d3182-c76f-4047-b7f2-d83cf967b206',   -- Newborn Discharge
  '3790ecc6-bc63-48f8-9104-f81dc90ee21c');  -- SCBU Register
 
-select encounter_type_id into @adt_admission_type
-from encounter_type where uuid = '260566e1-c909-4d61-a96f-c1019291a09d';
+set @adt_admission_type = (select encounter_type_id
+from encounter_type where uuid = '260566e1-c909-4d61-a96f-c1019291a09d');
 
 -- ---------------------------------------------------------------------
 -- scope: which encounters (forms) are included, and why
@@ -359,20 +359,46 @@ set c.lag_seconds = timestampdiff(second, e.date_created, c.change_datetime);
 -- ---------------------------------------------------------------------
 drop temporary table if exists temp_hrc_user;
 create temporary table temp_hrc_user (user_id int primary key, user_name varchar(255), provider_type varchar(255));
-insert into temp_hrc_user
-select u.user_id,
-       coalesce(nullif(trim(min(concat_ws(' ', pn.given_name, pn.family_name))), ''), min(u.username)),
-       coalesce(min(provider_role_name(p.provider_role_id)), 'No provider role')
-from users u
-left join person_name pn on pn.person_id = u.person_id and pn.voided = 0
-left join provider p     on p.person_id = u.person_id and p.retired = 0
-group by u.user_id;
+-- role names from provider_role, or providermanagement_provider_role where that table doesn't exist,
+-- as provider_role_name() reads them, joined in one prepared insert
+set @provider_role_table = if(table_exists('provider_role'), 'provider_role', 'providermanagement_provider_role');
+set @hrc_user_sql = concat('insert into temp_hrc_user ',
+    'select u.user_id, ',
+    'coalesce(nullif(trim(min(concat_ws('' '', pn.given_name, pn.family_name))), ''''), min(u.username)), ',
+    'coalesce(min(pr.name), ''No provider role'') ',
+    'from users u ',
+    'left join person_name pn on pn.person_id = u.person_id and pn.voided = 0 ',
+    'left join provider p     on p.person_id = u.person_id and p.retired = 0 ',
+    'left join ', @provider_role_table, ' pr on pr.provider_role_id = p.provider_role_id ',
+    'group by u.user_id');
+prepare hrc_user_stmt from @hrc_user_sql;
+execute hrc_user_stmt;
+deallocate prepare hrc_user_stmt;
 
 -- MySQL cannot open the same temporary table twice in one statement (error 1137), and the output
 -- looks up both the form creator and the person who made the change, so keep a second copy.
 drop temporary table if exists temp_hrc_user_editor;
 create temporary table temp_hrc_user_editor (user_id int primary key, user_name varchar(255), provider_type varchar(255));
 insert into temp_hrc_user_editor select user_id, user_name, provider_type from temp_hrc_user;
+
+-- the patients' identifiers read once (P6), then each patient's preferred, then latest, as patient_identifier()
+-- picks it (type by name or uuid)
+drop temporary table if exists temp_hrc_identifiers;
+create temporary table temp_hrc_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
+where (it.name = @primary_identifier or it.uuid = @primary_identifier)
+  and i.voided = 0
+  and i.patient_id in (select patient_id from temp_hrc_enc);
+
+drop temporary table if exists temp_hrc_patient_emr;
+create temporary table temp_hrc_patient_emr (patient_id int primary key, emr_id varchar(50));
+insert into temp_hrc_patient_emr (patient_id)
+select distinct patient_id from temp_hrc_enc;
+update temp_hrc_patient_emr t
+set t.emr_id = (select i.identifier from temp_hrc_identifiers i where i.patient_id = t.patient_id
+                order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
 
 -- ---------------------------------------------------------------------
 -- output: one row per change
@@ -381,12 +407,12 @@ drop temporary table if exists temp_hrc_output;
 create temporary table temp_hrc_output as
 select
     concat(@partition, '-', e.patient_id)                        as patient_id,
-    patient_identifier(e.patient_id, @primary_identifier)        as emr_id,
+    pe.emr_id                                                    as emr_id,
     concat(@partition, '-', e.encounter_id)                      as encounter_id,
     concat(@partition, '-', e.visit_id)                          as visit_id,
     e.inclusion_reason,
     et.name                                                      as encounter_type,
-    location_name(e.location_id)                                 as encounter_location,
+    l.name                                                       as encounter_location,
     e.encounter_datetime,
     e.date_created                                               as datetime_entered,
     cu.user_name                                                 as user_entered,
@@ -442,6 +468,8 @@ select
 from temp_hrc_events c
 inner join temp_hrc_enc e          on e.encounter_id = c.encounter_id
 inner join encounter_type et       on et.encounter_type_id = e.encounter_type
+left join  temp_hrc_patient_emr pe on pe.patient_id = e.patient_id
+left join  location l              on l.location_id = e.location_id
 left join  obs o                   on o.obs_id = c.old_obs_id
 left join  obs n                   on n.obs_id = c.new_obs_id
 left join  obs g                   on g.obs_id = coalesce(o.obs_group_id, n.obs_group_id)
