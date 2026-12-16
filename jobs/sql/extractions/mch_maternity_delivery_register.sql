@@ -1,5 +1,5 @@
 set @partition = '${partitionNum}';
-SELECT encounter_type_id  INTO @mch_reg_enc_type FROM encounter_type et WHERE uuid='9cc89b83-e32f-410a-947d-aeb3bda37571';
+SET @mch_reg_enc_type = (SELECT encounter_type_id FROM encounter_type et WHERE uuid='9cc89b83-e32f-410a-947d-aeb3bda37571');
 
 -- a temporary table (it was a permanent table in the source database: the DROP removes it)
 DROP TABLE IF EXISTS mch_maternity_delivery_register;
@@ -165,7 +165,7 @@ UPDATE mch_maternity_delivery_register SET newborn_apgar=obs_value_numeric_from_
 UPDATE mch_maternity_delivery_register SET breastfeeding=obs_value_coded_list_from_temp_using_concept_id(encounter_id,@pih_14372,'en');
 
 -- Diagnosis
-SELECT concept_from_mapping('PIH','14391') INTO @prior_visit_diagnosis;
+SET @prior_visit_diagnosis = concept_from_mapping('PIH','14391');
 
 set @diagnosis = concept_from_mapping('PIH','3064');
 drop table if exists temp_mh_initial_diagnosis;
