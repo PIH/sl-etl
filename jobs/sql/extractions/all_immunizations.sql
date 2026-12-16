@@ -130,10 +130,29 @@ set i.emr_id = e.emr_id,
 	i.pregnancy_program_id = e.pregnancy_program_id;
 
 update temp_immunizations t set immunization = concept_name(value_coded, @locale);
-update temp_immunizations t set immunization_date = obs_from_group_id_value_datetime(obs_group_id, 'PIH','10170');
-set @pih_10157 = concept_from_mapping('PIH','10157');
 
-update temp_immunizations t set immunization_sequence_number = obs_from_group_id_value_numeric_using_concept_id(obs_group_id, @pih_10157);
+-- the immunization groups' date and sequence number obs, read once into an indexed table (P6)
+set @immunization_date = concept_from_mapping('PIH','10170');
+set @pih_10157 = concept_from_mapping('PIH','10157');
+drop temporary table if exists temp_immunization_members;
+create temporary table temp_immunization_members (index (obs_group_id, concept_id, obs_datetime, obs_id))
+select o.obs_id, o.obs_group_id, o.concept_id, o.obs_datetime, o.value_datetime, o.value_numeric
+from obs o
+inner join (select distinct obs_group_id from temp_immunizations where obs_group_id is not null) g on g.obs_group_id = o.obs_group_id
+where o.voided = 0
+and o.concept_id in (@immunization_date, @pih_10157);
+
+-- the latest entered (highest obs_id) if a group has more than one date
+update temp_immunizations t set immunization_date =
+	(select m.value_datetime from temp_immunization_members m
+	where m.obs_group_id = t.obs_group_id and m.concept_id = @immunization_date
+	order by m.obs_id desc limit 1);
+
+-- the latest by obs_datetime, then obs_id, as obs_from_group_id_value_numeric_using_concept_id() picks it
+update temp_immunizations t set immunization_sequence_number =
+	(select m.value_numeric from temp_immunization_members m
+	where m.obs_group_id = t.obs_group_id and m.concept_id = @pih_10157
+	order by m.obs_datetime desc, m.obs_id desc limit 1);
 
 select 
 concat(@partition, '-', obs_group_id) as obs_id,
