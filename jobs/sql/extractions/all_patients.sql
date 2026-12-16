@@ -125,10 +125,10 @@ set full_address =
 -- identifiers: the four types' non-voided identifiers read once into an indexed table (P6), then for each
 -- patient the preferred, then latest, as patient_identifier() picks it
 set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
-select patient_identifier_type_id into @wellbody_id_type from patient_identifier_type where uuid = '1a2acce0-7426-11e5-a837-0800200c9a66';
-select patient_identifier_type_id into @kgh_id_type from patient_identifier_type where uuid = 'c09a1d24-7162-11eb-8aa6-0242ac110002';
-select patient_identifier_type_id into @national_id_type from patient_identifier_type where uuid = 'eb201574-8abe-4393-9a8a-8d30a48a08ad';
-select patient_identifier_type_id into @primary_id_type from patient_identifier_type where uuid = @primary_emr_uuid;
+set @wellbody_id_type = (select patient_identifier_type_id from patient_identifier_type where uuid = '1a2acce0-7426-11e5-a837-0800200c9a66');
+set @kgh_id_type = (select patient_identifier_type_id from patient_identifier_type where uuid = 'c09a1d24-7162-11eb-8aa6-0242ac110002');
+set @national_id_type = (select patient_identifier_type_id from patient_identifier_type where uuid = 'eb201574-8abe-4393-9a8a-8d30a48a08ad');
+set @primary_id_type = (select patient_identifier_type_id from patient_identifier_type where uuid = @primary_emr_uuid);
 
 drop temporary table if exists temp_patient_identifiers;
 create temporary table temp_patient_identifiers (index (patient_id, identifier_type, preferred, date_created, patient_identifier_id))
