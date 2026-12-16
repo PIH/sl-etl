@@ -51,18 +51,35 @@ index_desc int
 );
 
 set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
-insert into temp_mentalhealth_program (patient_id, patient_program_id, prog_location_id, emr_id, gender, date_enrolled, date_completed, number_of_days_in_care, program_status_outcome)
-select patient_id,
-	   patient_program_id,
-       location_id,
-	   patient_identifier(patient_id, @primary_emr_uuid),
-       gender(patient_id),
-	   date(date_enrolled),
-       date(date_completed),
-       If(date_completed is null, datediff(now(), date_enrolled), datediff(date_completed, date_enrolled)),
-       concept_name(outcome_concept_id, @locale)
-       from patient_program where program_id = @program_id and voided = 0
+insert into temp_mentalhealth_program (patient_id, patient_program_id, prog_location_id, gender, date_enrolled, date_completed, number_of_days_in_care, program_status_outcome)
+select pp.patient_id,
+	   pp.patient_program_id,
+       pp.location_id,
+       p.gender,
+	   date(pp.date_enrolled),
+       date(pp.date_completed),
+       If(pp.date_completed is null, datediff(now(), pp.date_enrolled), datediff(pp.date_completed, pp.date_enrolled)),
+       concept_name(pp.outcome_concept_id, @locale)
+       from patient_program pp
+       left join person p on p.person_id = pp.patient_id and p.voided = 0
+       where pp.program_id = @program_id and pp.voided = 0
      ;
+
+create index temp_mentalhealth_program_pi on temp_mentalhealth_program(patient_id);
+
+-- emr_id: the patients' identifiers of the type read once (P6), then the preferred, then latest, as patient_identifier() picks it
+drop temporary table if exists temp_mh_program_identifiers;
+create temporary table temp_mh_program_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join patient_identifier_type pit on pit.patient_identifier_type_id = i.identifier_type
+inner join (select distinct patient_id from temp_mentalhealth_program) t on t.patient_id = i.patient_id
+where (pit.name = @primary_emr_uuid or pit.uuid = @primary_emr_uuid)
+and i.voided = 0;
+
+update temp_mentalhealth_program t
+set emr_id = (select i.identifier from temp_mh_program_identifiers i where i.patient_id = t.patient_id
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
 
 -- exclude test patients
 delete from temp_mentalhealth_program where
