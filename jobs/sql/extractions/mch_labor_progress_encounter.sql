@@ -297,31 +297,82 @@ group by person_id;
 -- ---------------------------------------------------------------
 -- 7. Small lookups: user names (once per user), emr_id (once per patient)
 -- ---------------------------------------------------------------
+-- the creators' names read once, then each user's preferred, then latest, as person_name_of_user() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_user_names;
+CREATE TEMPORARY TABLE temp_user_names (index (user_id, preferred, date_created, person_name_id))
+SELECT u.user_id, pn.preferred, pn.date_created, pn.person_name_id, pn.given_name, pn.family_name
+FROM users u
+INNER JOIN person_name pn ON pn.person_id = u.person_id AND pn.voided = 0
+WHERE u.user_id IN (SELECT user_entered FROM temp_labor_encs);
+
 DROP TEMPORARY TABLE IF EXISTS temp_labor_users;
 CREATE TEMPORARY TABLE temp_labor_users
 (user_id int primary key, user_name text);
-INSERT INTO temp_labor_users
-select user_id, person_name_of_user(user_id) from users;
+INSERT INTO temp_labor_users (user_id)
+select distinct user_entered from temp_labor_encs;
+UPDATE temp_labor_users u
+SET u.user_name = (SELECT concat(n.given_name, ' ', n.family_name) FROM temp_user_names n WHERE n.user_id = u.user_id
+                   ORDER BY n.preferred DESC, n.date_created DESC, n.person_name_id DESC LIMIT 1);
 
--- patient_identifier() inlined
+-- the patients' KGH identifiers read once (type by name or uuid), then each patient's preferred, then latest,
+-- as patient_identifier() picks it
+set @kgh_id_type_key = 'c09a1d24-7162-11eb-8aa6-0242ac110002';
+DROP TEMPORARY TABLE IF EXISTS temp_patient_identifiers;
+CREATE TEMPORARY TABLE temp_patient_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+SELECT i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+FROM patient_identifier i
+INNER JOIN patient_identifier_type it ON it.patient_identifier_type_id = i.identifier_type
+WHERE (it.name = @kgh_id_type_key OR it.uuid = @kgh_id_type_key)
+AND i.voided = 0
+AND i.patient_id IN (SELECT patient_id FROM temp_labor_encs);
+
 DROP TEMPORARY TABLE IF EXISTS temp_labor_emr;
 CREATE TEMPORARY TABLE temp_labor_emr
 (patient_id int primary key, emr_id varchar(50));
-INSERT INTO temp_labor_emr
-select p.patient_id,
-       (select i.identifier from patient_identifier i
-         inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
-         where (it.name = 'c09a1d24-7162-11eb-8aa6-0242ac110002' or it.uuid = 'c09a1d24-7162-11eb-8aa6-0242ac110002')
-           and i.voided = 0 and i.patient_id = p.patient_id
-         order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1)
-from (select distinct patient_id from temp_labor_encs) p;
+INSERT INTO temp_labor_emr (patient_id)
+select distinct patient_id from temp_labor_encs;
+UPDATE temp_labor_emr p
+SET p.emr_id = (SELECT i.identifier FROM temp_patient_identifiers i WHERE i.patient_id = p.patient_id
+                ORDER BY i.preferred DESC, i.date_created DESC, i.patient_identifier_id DESC LIMIT 1);
+
+-- the encounters' provider names read once (P6), then the first provider's first name, as provider() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_provider_names;
+CREATE TEMPORARY TABLE temp_provider_names (index (encounter_id, encounter_provider_id, person_name_id))
+SELECT ep.encounter_id, ep.encounter_provider_id, pn.person_name_id, pn.given_name, pn.family_name
+FROM temp_labor_encs t
+INNER JOIN encounter_provider ep ON ep.encounter_id = t.encounter_id AND ep.voided = 0
+INNER JOIN provider pv ON pv.provider_id = ep.provider_id
+INNER JOIN person_name pn ON pn.person_id = pv.person_id AND pn.voided = 0;
+
+UPDATE temp_labor_encs t
+SET t.provider = (SELECT concat(n.given_name, ' ', n.family_name) FROM temp_provider_names n WHERE n.encounter_id = t.encounter_id
+                  ORDER BY n.encounter_provider_id, n.person_name_id LIMIT 1);
+
+-- the patients' enrollments read once (P6), then the latest enrolled on or before the encounter date and not completed
+-- before it, as patient_program_id_from_encounter() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_patient_programs;
+CREATE TEMPORARY TABLE temp_patient_programs (index (patient_id, date_enrolled, patient_program_id))
+SELECT pp.patient_id, pp.patient_program_id, pp.date_enrolled, pp.date_completed
+FROM patient_program pp
+WHERE pp.program_id = @pregnancyProgramId
+AND pp.patient_id IN (SELECT patient_id FROM temp_labor_encs);
+
+UPDATE temp_labor_encs t
+SET t.pregnancy_program_id = (SELECT pp.patient_program_id FROM temp_patient_programs pp WHERE pp.patient_id = t.patient_id
+                        AND date(pp.date_enrolled) <= date(t.encounter_datetime)
+                        AND (date(pp.date_completed) >= date(t.encounter_datetime) OR pp.date_completed IS NULL)
+                        ORDER BY pp.date_enrolled DESC, pp.patient_program_id DESC LIMIT 1);
 
 -- ---------------------------------------------------------------
 -- 8. Fill every column in ONE update (was ~45 UPDATEs)
 --    Column types are unchanged, so rounding/truncation is the same.
 -- ---------------------------------------------------------------
+-- user_entered holds the creator id until here; replaced in its own statement, as joining on the column the same
+-- UPDATE sets fails on 8.4 in strict mode ("Truncated incorrect DOUBLE value")
 update temp_labor_encs t
-left join temp_labor_users u   on u.user_id      = t.user_entered      -- holds the creator id at this point
+set t.user_entered = (select u.user_name from temp_labor_users u where u.user_id = t.user_entered);
+
+update temp_labor_encs t
 left join temp_labor_emr em    on em.patient_id  = t.patient_id
 left join encounter e          on e.encounter_id = t.encounter_id
 left join location loc         on loc.location_id = e.location_id
@@ -329,11 +380,8 @@ left join temp_labor_values v  on v.encounter_id = t.encounter_id
 left join temp_labor_lists ls  on ls.encounter_id = t.encounter_id
 left join temp_fhr f           on f.encounter_id = t.encounter_id
 left join temp_partogram pg    on pg.patient_id  = t.patient_id
-set t.user_entered            = u.user_name,
-    t.provider                = provider(t.encounter_id),
-    t.emr_id                  = em.emr_id,
+set t.emr_id                  = em.emr_id,
     t.encounter_location      = loc.name,               -- encounter_location_name() inlined
-    t.pregnancy_program_id    = patient_program_id_from_encounter(t.patient_id, @pregnancyProgramId, t.encounter_id),
     t.admission_date          = v.admission_date,
     t.gravida                 = v.gravida,
     t.partiy                  = v.parity,
