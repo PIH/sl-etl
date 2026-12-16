@@ -252,18 +252,18 @@ inner join temp_obs o ON t.encounter_id = o.encounter_id
         AND o.concept_id = @cc 
 SET chief_complaint = o.value_text;
 
--- The indexes are calculated using the ecnounter_date
+-- The indexes are calculated using the ecnounter_date, per patient (they were per emr_id: rows without one were each numbered 1)
 -- index = 1 + the number of the patient's rows that come before it in that order (all_vitals_id breaks ties),
 -- counted against a copy (a temporary table can't be opened twice in one statement)
 DROP TEMPORARY TABLE IF EXISTS temp_vitals_index_order;
-CREATE TEMPORARY TABLE temp_vitals_index_order (index (emr_id, encounter_datetime, date_entered, all_vitals_id))
-SELECT emr_id, encounter_datetime, date_entered, all_vitals_id FROM temp_vitals;
+CREATE TEMPORARY TABLE temp_vitals_index_order (index (patient_id, encounter_datetime, date_entered, all_vitals_id))
+SELECT patient_id, encounter_datetime, date_entered, all_vitals_id FROM temp_vitals;
 
 ### index ascending
 update temp_vitals t
 set t.index_asc =
     (select count(*) from temp_vitals_index_order c
-     where c.emr_id = t.emr_id
+     where c.patient_id = t.patient_id
        and (c.encounter_datetime < t.encounter_datetime
             or (c.encounter_datetime = t.encounter_datetime
                 and (c.date_entered < t.date_entered
@@ -273,7 +273,7 @@ set t.index_asc =
 update temp_vitals t
 set t.index_desc =
     (select count(*) from temp_vitals_index_order c
-     where c.emr_id = t.emr_id
+     where c.patient_id = t.patient_id
        and (c.encounter_datetime > t.encounter_datetime
             or (c.encounter_datetime = t.encounter_datetime
                 and (c.date_entered > t.date_entered
