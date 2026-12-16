@@ -5,28 +5,28 @@ set @locale = 'en';
 -- ---------------------------------------------------------------
 -- 0. Resolve every lookup ONCE up front
 -- ---------------------------------------------------------------
-SELECT patient_identifier_type_id INTO @identifier_type     FROM patient_identifier_type pit WHERE uuid = '1a2acce0-7426-11e5-a837-0800200c9a66';
-SELECT patient_identifier_type_id INTO @kgh_identifier_type FROM patient_identifier_type pit WHERE uuid = 'c09a1d24-7162-11eb-8aa6-0242ac110002';
+set @identifier_type     = (SELECT patient_identifier_type_id FROM patient_identifier_type pit WHERE uuid = '1a2acce0-7426-11e5-a837-0800200c9a66');
+set @kgh_identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type pit WHERE uuid = 'c09a1d24-7162-11eb-8aa6-0242ac110002');
 set @primary_id_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
 
-select location_id into @anc               from location where uuid = '11f5c9f9-40b8-46ad-9e7e-59473ce43246';
-select location_id into @labour            from location where uuid = '11377a5b-6850-11ee-ab8d-0242ac120002';
-select location_id into @nicu              from location where uuid = '0ce2f6fb-6850-11ee-ab8d-0242ac120002';
-select location_id into @pacu              from location where uuid = '17596678-6850-11ee-ab8d-0242ac120002';
-select location_id into @pnc               from location where uuid = 'ff0d5e73-3fe0-437f-90ba-7d605ac03dc0';
-select location_id into @quiet             from location where uuid = '28660b7f-3450-4b86-b840-9670ec68235f';
-select location_id into @mccu              from location where uuid = '4d7e927d-6850-11ee-ab8d-0242ac120002';
-select location_id into @postop            from location where uuid = 'a39ec469-d1f9-11f0-9d46-169316be6a48';
-select location_id into @preop             from location where uuid = '142de844-6850-11ee-ab8d-0242ac120002';
-select location_id into @kgh_mch           from location where uuid = '5981f962-6eec-453d-89ce-2f9ac48d096f';
-select location_id into @mcoe_pharmacy     from location where uuid = '550e8400-e29b-41d4-a716-446655440000';
-select location_id into @mcoe_registration from location where uuid = '07aa9943-d1fa-11f0-9d46-169316be6a48';
-select location_id into @mcoe_triage       from location where uuid = 'f85feffc-fe54-4648-aa14-01ed6d30b943';
-select location_id into @mothers_dorm      from location where uuid = '989a9b23-d1f9-11f0-9d46-169316be6a48';
-select location_id into @staff             from location where uuid = 'adde966c-d1f9-11f0-9d46-169316be6a48';
-select location_id into @kangaroo          from location where uuid = '81080213-d1f9-11f0-9d46-169316be6a48';
+set @anc               = (select location_id from location where uuid = '11f5c9f9-40b8-46ad-9e7e-59473ce43246');
+set @labour            = (select location_id from location where uuid = '11377a5b-6850-11ee-ab8d-0242ac120002');
+set @nicu              = (select location_id from location where uuid = '0ce2f6fb-6850-11ee-ab8d-0242ac120002');
+set @pacu              = (select location_id from location where uuid = '17596678-6850-11ee-ab8d-0242ac120002');
+set @pnc               = (select location_id from location where uuid = 'ff0d5e73-3fe0-437f-90ba-7d605ac03dc0');
+set @quiet             = (select location_id from location where uuid = '28660b7f-3450-4b86-b840-9670ec68235f');
+set @mccu              = (select location_id from location where uuid = '4d7e927d-6850-11ee-ab8d-0242ac120002');
+set @postop            = (select location_id from location where uuid = 'a39ec469-d1f9-11f0-9d46-169316be6a48');
+set @preop             = (select location_id from location where uuid = '142de844-6850-11ee-ab8d-0242ac120002');
+set @kgh_mch           = (select location_id from location where uuid = '5981f962-6eec-453d-89ce-2f9ac48d096f');
+set @mcoe_pharmacy     = (select location_id from location where uuid = '550e8400-e29b-41d4-a716-446655440000');
+set @mcoe_registration = (select location_id from location where uuid = '07aa9943-d1fa-11f0-9d46-169316be6a48');
+set @mcoe_triage       = (select location_id from location where uuid = 'f85feffc-fe54-4648-aa14-01ed6d30b943');
+set @mothers_dorm      = (select location_id from location where uuid = '989a9b23-d1f9-11f0-9d46-169316be6a48');
+set @staff             = (select location_id from location where uuid = 'adde966c-d1f9-11f0-9d46-169316be6a48');
+set @kangaroo          = (select location_id from location where uuid = '81080213-d1f9-11f0-9d46-169316be6a48');
 
-select location_tag_id into @admission_location from location_tag where uuid = 'f5b9737b-14d5-402b-8475-dd558808e172';
+set @admission_location = (select location_tag_id from location_tag where uuid = 'f5b9737b-14d5-402b-8475-dd558808e172');
 
 set @next_appt_date_concept_id = CONCEPT_FROM_MAPPING('PIH', 5096);
 set @disposition_concept_id    = concept_from_mapping('PIH','8620');
@@ -45,7 +45,7 @@ create temporary table temp_ae_usernames
 insert into temp_ae_usernames
 select user_id, IFNULL(username, system_id) from users;
 
--- location names (same location_name() function) + flags
+-- location names + flags (location_tag_map's key is (location_id, location_tag_id): one row at most)
 drop temporary table if exists temp_ae_locations;
 create temporary table temp_ae_locations
 (location_id        int(11) primary key,
@@ -54,24 +54,27 @@ create temporary table temp_ae_locations
  inpatient_location boolean);
 insert into temp_ae_locations
 select l.location_id,
-       location_name(l.location_id),
+       l.name,
        case when l.location_id in (@anc, @labour, @nicu, @pacu, @pnc, @quiet, @mccu, @postop, @preop, @kgh_mch,
                                    @mcoe_pharmacy, @mcoe_registration, @mcoe_triage, @mothers_dorm, @staff, @kangaroo)
             then 1 end,
-       case when exists (select 1 from location_tag_map ltm
-                         where ltm.location_id = l.location_id
-                           and ltm.location_tag_id = @admission_location)
-            then 1 end
-from location l;
+       case when ltm.location_id is not null then 1 end
+from location l
+left join location_tag_map ltm on ltm.location_id = l.location_id and ltm.location_tag_id = @admission_location;
 
--- provider role names (once per role)
+-- provider role names (once per role), from provider_role, or providermanagement_provider_role where that
+-- table doesn't exist, as provider_role_name() reads them
 drop temporary table if exists temp_ae_roles;
 create temporary table temp_ae_roles
 (provider_role_id int(11) primary key,
  provider_role    varchar(255));
-insert into temp_ae_roles
-select r.provider_role_id, provider_role_name(r.provider_role_id)
-from (select distinct provider_role_id from provider where provider_role_id is not null) r;
+set @provider_role_table = if(table_exists('provider_role'), 'provider_role', 'providermanagement_provider_role');
+set @provider_role_sql = concat('insert into temp_ae_roles select r.provider_role_id, pr.name ',
+    'from (select distinct provider_role_id from provider where provider_role_id is not null) r ',
+    'left join ', @provider_role_table, ' pr on pr.provider_role_id = r.provider_role_id');
+prepare provider_role_stmt from @provider_role_sql;
+execute provider_role_stmt;
+deallocate prepare provider_role_stmt;
 
 -- providers: name + role (once per provider)
 drop temporary table if exists temp_ae_providers;
@@ -81,9 +84,20 @@ create temporary table temp_ae_providers
  provider_role_id int(11),
  provider_role    varchar(255));
 insert into temp_ae_providers
-select p.provider_id, provider_name_from_provider_id(p.provider_id), p.provider_role_id, r.provider_role
+select p.provider_id, null, p.provider_role_id, r.provider_role
 from provider p
 left join temp_ae_roles r on r.provider_role_id = p.provider_role_id;
+
+-- provider names read once, then each provider's preferred, then latest, as provider_name_from_provider_id() picks it
+drop temporary table if exists temp_ae_provider_names;
+create temporary table temp_ae_provider_names (index (provider_id, preferred, date_created, person_name_id))
+select p.provider_id, pn.preferred, pn.date_created, pn.person_name_id, pn.given_name, pn.family_name
+from provider p
+inner join person_name pn on pn.person_id = p.person_id and pn.voided = 0;
+
+update temp_ae_providers t
+set t.provider = (select concat(n.given_name, ' ', n.family_name) from temp_ae_provider_names n where n.provider_id = t.provider_id
+                  order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1);
 
 -- one provider per encounter (lowest non-voided encounter_provider_id)
 drop temporary table if exists temp_ae_enc_provider;
@@ -183,24 +197,37 @@ key1            int(11),    -- visit key that earliest encounter belongs to
 min2            datetime    -- earliest encounter outside visit key1
 );
 
--- patient_identifier() inlined (same filters and ORDER BY ... LIMIT 1)
-insert into temp_patient (patient_id, wellbody_emr_id, kgh_emr_id, emr_id, birthdate, min1)
+insert into temp_patient (patient_id, birthdate, min1)
 select x.patient_id,
-       (select i.identifier from patient_identifier i
-         where i.identifier_type = @identifier_type and i.voided = 0 and i.patient_id = x.patient_id
-         order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1),
-       (select i.identifier from patient_identifier i
-         where i.identifier_type = @kgh_identifier_type and i.voided = 0 and i.patient_id = x.patient_id
-         order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1),
-       (select i.identifier from patient_identifier i
-         inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
-         where (it.name = @primary_id_uuid or it.uuid = @primary_id_uuid)
-           and i.voided = 0 and i.patient_id = x.patient_id
-         order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1),
        p.birthdate,
        x.min1
 from (select patient_id, min(min_dt) as min1 from temp_ae_visit_min group by patient_id) x
 left join person p on p.person_id = x.patient_id;
+
+-- identifiers of the three types read once (P6), then each patient's preferred, then latest, as patient_identifier()
+-- picks it; the primary type is matched by name or uuid, as patient_identifier() matches it
+drop temporary table if exists temp_ae_identifiers;
+create temporary table temp_ae_identifiers
+(patient_id int, identifier_type int, is_primary boolean, preferred boolean, date_created datetime,
+ patient_identifier_id int, identifier varchar(50),
+ index (patient_id, identifier_type, preferred, date_created, patient_identifier_id),
+ index (patient_id, is_primary, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.identifier_type, (it.name = @primary_id_uuid or it.uuid = @primary_id_uuid) as is_primary, i.preferred,
+       i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
+where i.voided = 0
+  and (i.identifier_type in (@identifier_type, @kgh_identifier_type) or it.name = @primary_id_uuid or it.uuid = @primary_id_uuid);
+
+update temp_patient t
+set t.wellbody_emr_id = (select i.identifier from temp_ae_identifiers i where i.patient_id = t.patient_id and i.identifier_type = @identifier_type
+                         order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
+update temp_patient t
+set t.kgh_emr_id = (select i.identifier from temp_ae_identifiers i where i.patient_id = t.patient_id and i.identifier_type = @kgh_identifier_type
+                    order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
+update temp_patient t
+set t.emr_id = (select i.identifier from temp_ae_identifiers i where i.patient_id = t.patient_id and i.is_primary = 1
+                order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
 
 -- if two visits share the earliest datetime, use the lowest visit key (P10)
 update temp_patient p
