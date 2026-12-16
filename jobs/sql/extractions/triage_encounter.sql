@@ -115,9 +115,37 @@ set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryI
 UPDATE temp_ed_patient SET
     wellbody_emr_id = patient_identifier(patient_id,'1a2acce0-7426-11e5-a837-0800200c9a66'),
     kgh_emr_id = patient_identifier(patient_id,'c09a1d24-7162-11eb-8aa6-0242ac110002'),
-    emr_id = patient_identifier(patient_id,@primary_emr_uuid),
-    unknown_patient = unknown_patient(patient_id),
-    loc_registered = loc_registered(patient_id);  -- patient-level, so computed once per patient
+    emr_id = patient_identifier(patient_id,@primary_emr_uuid);
+
+-- registration location: each patient's first registration encounter, found in one grouped pass, as loc_registered() picks it (P6)
+set @registration_enc_type = (select encounter_type_id from encounter_type where uuid = '873f968a-73a8-4f9c-ac78-9f4778b751b6');
+drop temporary table if exists temp_first_registration;
+create temporary table temp_first_registration (patient_id int primary key, encounter_id int)
+select e.patient_id, min(e.encounter_id) as encounter_id
+from encounter e
+inner join (select distinct patient_id as patient_id from temp_ed_patient) p on p.patient_id = e.patient_id
+where e.encounter_type = @registration_enc_type
+and e.voided = 0
+group by e.patient_id;
+
+update temp_ed_patient t
+inner join temp_first_registration r on r.patient_id = t.patient_id
+inner join encounter e on e.encounter_id = r.encounter_id
+set t.loc_registered = location_name(e.location_id);
+
+-- unknown patients: those with a non-voided "Unknown patient" attribute, read once, as unknown_patient() finds them (P6)
+set @unknown_patient_type = (select person_attribute_type_id from person_attribute_type where name = 'Unknown patient');
+drop temporary table if exists temp_unknown_patient;
+create temporary table temp_unknown_patient (patient_id int primary key)
+select distinct person_id as patient_id
+from person_attribute
+where person_attribute_type_id = @unknown_patient_type
+and voided = 0;
+
+-- unknown_patient() returned the patient id
+update temp_ed_patient t
+inner join temp_unknown_patient u on u.patient_id = t.patient_id
+set t.unknown_patient = u.patient_id;
 
 -- gender
 UPDATE temp_ed_patient t

@@ -165,8 +165,35 @@ UPDATE dist_patients dp
 SET dp.kgh_emr_id= patient_identifier(patient_id,'c09a1d24-7162-11eb-8aa6-0242ac110002');
 
 UPDATE dist_patients SET gender = GENDER(patient_id);
-UPDATE dist_patients SET loc_registered = LOC_REGISTERED(patient_id);
-UPDATE dist_patients SET unknown_patient = IF(UNKNOWN_PATIENT(patient_id) IS NULL,NULL,'1'); 
+
+-- registration location: each patient's first registration encounter, found in one grouped pass, as loc_registered() picks it (P6)
+set @registration_enc_type = (select encounter_type_id from encounter_type where uuid = '873f968a-73a8-4f9c-ac78-9f4778b751b6');
+drop temporary table if exists temp_first_registration;
+create temporary table temp_first_registration (patient_id int primary key, encounter_id int)
+select e.patient_id, min(e.encounter_id) as encounter_id
+from encounter e
+inner join (select distinct patient_id as patient_id from dist_patients) p on p.patient_id = e.patient_id
+where e.encounter_type = @registration_enc_type
+and e.voided = 0
+group by e.patient_id;
+
+UPDATE dist_patients dp
+INNER JOIN temp_first_registration r ON r.patient_id = dp.patient_id
+INNER JOIN encounter e ON e.encounter_id = r.encounter_id
+SET dp.loc_registered = location_name(e.location_id);
+
+-- unknown patients: those with a non-voided "Unknown patient" attribute, read once, as unknown_patient() finds them (P6)
+set @unknown_patient_type = (select person_attribute_type_id from person_attribute_type where name = 'Unknown patient');
+drop temporary table if exists temp_unknown_patient;
+create temporary table temp_unknown_patient (patient_id int primary key)
+select distinct person_id as patient_id
+from person_attribute
+where person_attribute_type_id = @unknown_patient_type
+and voided = 0;
+
+UPDATE dist_patients dp
+INNER JOIN temp_unknown_patient u ON u.patient_id = dp.patient_id
+SET dp.unknown_patient = '1';
 
 UPDATE temp_report tr
 LEFT OUTER JOIN dist_patients dp ON tr.patient_id=dp.patient_id

@@ -60,6 +60,15 @@ other_details      text,
 PRIMARY KEY (data_warning_id));
 
 -- --------------------------------------------------------- registration field warnings
+-- unknown patients: those with a non-voided "Unknown patient" attribute, read once, as unknown_patient() finds them (P6)
+set @unknown_patient_type = (select person_attribute_type_id from person_attribute_type where name = 'Unknown patient');
+drop temporary table if exists temp_unknown_patient;
+create temporary table temp_unknown_patient (patient_id int primary key)
+select distinct person_id as patient_id
+from person_attribute
+where person_attribute_type_id = @unknown_patient_type
+and voided = 0;
+
 drop temporary table if exists temp_reg;
 create temporary table temp_reg
 (patient_id      int(11),
@@ -82,14 +91,14 @@ from patient p
 inner join person ps on ps.person_id = p.patient_id
 where p.voided = 0 
 and birthdate is null
-and unknown_patient(p.patient_id) is null;
+and not exists (select 1 from temp_unknown_patient u where u.patient_id = p.patient_id);
 
 insert into temp_reg (patient_id, datetime_entered, creator, warning_type)
 select patient_id, p.date_created, p.creator, 'blank gender'
 from patient p
 inner join person ps on ps.person_id = p.patient_id
 where p.voided = 0 and gender is null
-and unknown_patient(p.patient_id) is null; -- (SL-1481)
+and not exists (select 1 from temp_unknown_patient u where u.patient_id = p.patient_id); -- (SL-1481)
 
 insert into temp_reg (patient_id, datetime_entered, creator, warning_type, other_details)
 select patient_id, p.date_created, p.creator, 'death date before birthdate',
@@ -107,7 +116,7 @@ and not exists
 	(select 1 from person_address pa 
 	where pa.person_id = p.patient_id
 	and pa.voided = 0)
-and unknown_patient(p.patient_id) is null;
+and not exists (select 1 from temp_unknown_patient u where u.patient_id = p.patient_id);
 
 insert into temp_reg (patient_id, datetime_entered, creator, warning_type)
 select patient_id, p.date_created, p.creator, 'blank name'
@@ -117,7 +126,7 @@ and not exists
 	(select 1 from person_name pn 
 	where pn.person_id = p.patient_id
 	and pn.voided = 0)
-and unknown_patient(p.patient_id) is null;
+and not exists (select 1 from temp_unknown_patient u where u.patient_id = p.patient_id);
 
 -- blank given or family name (SL-1481)
 -- catches a name record that exists but is missing the given or family name
@@ -129,14 +138,14 @@ inner join person_name pn on pn.person_id = p.patient_id
 	and pn.voided = 0
 	and (nullif(trim(pn.given_name), '') is null or nullif(trim(pn.family_name), '') is null)
 where p.voided = 0
-and unknown_patient(p.patient_id) is null;
+and not exists (select 1 from temp_unknown_patient u where u.patient_id = p.patient_id);
 
--- uses unknown_patient() instead of a hardcoded person_attribute_type_id (SL-1481)
+-- uses the "Unknown patient" attribute type by name, not a hardcoded person_attribute_type_id (SL-1481)
 insert into temp_reg (patient_id, datetime_entered, creator, warning_type)
 select patient_id, p.date_created, p.creator, 'unknown patient > 10 days'
 from patient p
 where p.voided = 0
-and unknown_patient(p.patient_id) is not null
+and exists (select 1 from temp_unknown_patient u where u.patient_id = p.patient_id)
 and datediff(now(), p.date_created) > 10;
 
 create index temp_reg_pi on temp_reg(patient_id);

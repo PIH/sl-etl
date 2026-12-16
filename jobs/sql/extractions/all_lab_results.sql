@@ -118,14 +118,37 @@ CREATE TEMPORARY TABLE temp_lab_patient
  gender          VARCHAR(50),  
  loc_registered  VARCHAR(255) 
  );
- 
+
+-- registration location: each patient's first registration encounter, found in one grouped pass, as loc_registered() picks it (P6)
+set @registration_enc_type = (select encounter_type_id from encounter_type where uuid = '873f968a-73a8-4f9c-ac78-9f4778b751b6');
+drop temporary table if exists temp_first_registration;
+create temporary table temp_first_registration (patient_id int primary key, encounter_id int)
+select e.patient_id, min(e.encounter_id) as encounter_id
+from encounter e
+inner join (select distinct patient_id as patient_id from temp_labresults) p on p.patient_id = e.patient_id
+where e.encounter_type = @registration_enc_type
+and e.voided = 0
+group by e.patient_id;
+
+-- unknown patients: those with a non-voided "Unknown patient" attribute, read once, as unknown_patient() finds them (P6)
+set @unknown_patient_type = (select person_attribute_type_id from person_attribute_type where name = 'Unknown patient');
+drop temporary table if exists temp_unknown_patient;
+create temporary table temp_unknown_patient (patient_id int primary key)
+select distinct person_id as patient_id
+from person_attribute
+where person_attribute_type_id = @unknown_patient_type
+and voided = 0;
+
 insert into temp_lab_patient(patient_id, emr_id, unknown_patient, gender, loc_registered)
 select x.patient_id,
        patient_identifier(x.patient_id, @primary_id_uuid),
-       unknown_patient(x.patient_id),
+       u.patient_id,                                                       -- unknown_patient() returned the patient id
        (select p.gender from person p where p.person_id = x.patient_id and p.voided = 0),  -- gender() inlined
-       loc_registered(x.patient_id)
-from (select distinct patient_id from temp_labresults where patient_id is not null) x;
+       location_name(re.location_id)
+from (select distinct patient_id from temp_labresults where patient_id is not null) x
+left join temp_unknown_patient u on u.patient_id = x.patient_id
+left join temp_first_registration r on r.patient_id = x.patient_id
+left join encounter re on re.encounter_id = r.encounter_id;
 
 -- ---------------------------------------------------------------
 -- encounter level columns (one row per encounter, filled in one statement)

@@ -273,7 +273,20 @@ update temp_mh SET encounter_location = location_name(location_id);
 -- demographics
 set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
 update temp_mh set emr_id = patient_identifier(patient_id, @primary_emr_uuid);
-update temp_mh set location_registered = loc_registered(patient_id);
+-- registration location: each patient's first registration encounter, found in one grouped pass, as loc_registered() picks it (P6)
+set @registration_enc_type = (select encounter_type_id from encounter_type where uuid = '873f968a-73a8-4f9c-ac78-9f4778b751b6');
+drop temporary table if exists temp_first_registration;
+create temporary table temp_first_registration (patient_id int primary key, encounter_id int)
+select e.patient_id, min(e.encounter_id) as encounter_id
+from encounter e
+inner join (select distinct patient_id as patient_id from temp_mh) p on p.patient_id = e.patient_id
+where e.encounter_type = @registration_enc_type
+and e.voided = 0
+group by e.patient_id;
+update temp_mh t
+inner join temp_first_registration r on r.patient_id = t.patient_id
+inner join encounter e on e.encounter_id = r.encounter_id
+set t.location_registered = location_name(e.location_id);
 update temp_mh set age_at_encounter = age_at_enc(patient_id, encounter_id);
 update temp_mh set address = person_address(patient_id);
 
