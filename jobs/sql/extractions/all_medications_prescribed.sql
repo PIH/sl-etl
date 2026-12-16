@@ -32,8 +32,8 @@ set @now = now();
 
 -- ---------------------------------------------------------------
 -- 1. Small lookup tables, each keyed by a primary key
---    (each function runs once per user / provider / drug / concept / patient /
---     encounter, instead of once per row)
+--    (names, codes and identifiers read once into indexed tables and picked
+--     per key as the lookup functions pick them, instead of a function per row)
 -- ---------------------------------------------------------------
 
 -- user names (order creator)
@@ -41,16 +41,36 @@ drop temporary table if exists temp_user_entered;
 create temporary table temp_user_entered
 (creator      int(11) primary key,
  user_entered text);
+drop temporary table if exists temp_mp_user_names;
+create temporary table temp_mp_user_names (index (user_id, preferred, date_created, person_name_id))
+select u.user_id, pn.preferred, pn.date_created, pn.person_name_id, concat(pn.given_name, ' ', pn.family_name) as name
+from users u
+inner join person_name pn on pn.person_id = u.person_id
+where pn.voided = 0;
+-- the preferred, then latest name, as person_name_of_user() picks it
 insert into temp_user_entered
-select user_id, person_name_of_user(user_id) from users;
+select u.user_id,
+       (select n.name from temp_mp_user_names n where n.user_id = u.user_id
+        order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1)
+from users u;
 
 -- provider names (orderer, new orders)
 drop temporary table if exists temp_mp_providers;
 create temporary table temp_mp_providers
 (provider_id int(11) primary key,
  name        text);
+drop temporary table if exists temp_mp_provider_names;
+create temporary table temp_mp_provider_names (index (provider_id, preferred, date_created, person_name_id))
+select p.provider_id, pn.preferred, pn.date_created, pn.person_name_id, concat(pn.given_name, ' ', pn.family_name) as name
+from provider p
+inner join person_name pn on pn.person_id = p.person_id
+where pn.voided = 0;
+-- the preferred, then latest name, as provider_name_from_provider_id() picks it
 insert into temp_mp_providers
-select provider_id, provider_name_from_provider_id(provider_id) from provider;
+select p.provider_id,
+       (select n.name from temp_mp_provider_names n where n.provider_id = p.provider_id
+        order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1)
+from provider p;
 
 -- drug name + openboxes code
 drop temporary table if exists temp_mp_drugs;
@@ -58,8 +78,21 @@ create temporary table temp_mp_drugs
 (drug_id      int(11) primary key,
  drug_name    varchar(255),
  product_code varchar(50));
+drop temporary table if exists temp_mp_openboxes_codes;
+create temporary table temp_mp_openboxes_codes (index (drug_id, drug_reference_map_id))
+select drm.drug_id, drm.drug_reference_map_id, crt.code
+from drug_reference_map drm
+inner join concept_reference_term crt on crt.concept_reference_term_id = drm.term_id
+inner join concept_reference_source crs on crs.concept_source_id = crt.concept_source_id and crs.name = 'OpenBoxes'
+inner join concept_map_type cmt on cmt.concept_map_type_id = drm.concept_map_type and cmt.name = 'SAME-AS'
+where crt.retired = 0;
+-- the first SAME-AS OpenBoxes mapping, as openboxesCode() picks it
 insert into temp_mp_drugs
-select drug_id, drugName(drug_id), openboxesCode(drug_id) from drug;
+select d.drug_id,
+       d.name,
+       (select c.code from temp_mp_openboxes_codes c where c.drug_id = d.drug_id
+        order by c.drug_reference_map_id limit 1)
+from drug d;
 
 -- order frequency names
 drop temporary table if exists temp_mp_freq;
@@ -69,17 +102,23 @@ create temporary table temp_mp_freq
 insert into temp_mp_freq
 select order_frequency_id, concept_name(concept_id, 'en') from order_frequency;
 
--- EMR ids, once per patient (patient_identifier() inlined, same logic)
+-- EMR ids, once per patient: primary identifiers read once (P6), then the preferred, then latest,
+-- as patient_identifier() picks it
+drop temporary table if exists temp_mp_identifiers;
+create temporary table temp_mp_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
+where (it.name = @primary_emr_uuid or it.uuid = @primary_emr_uuid)
+and i.voided = 0;
+
 drop temporary table if exists temp_mp_emr;
 create temporary table temp_mp_emr
 (patient_id int(11) primary key,
  emr_id     varchar(50));
 insert into temp_mp_emr
 select x.patient_id,
-       (select i.identifier from patient_identifier i
-         inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
-         where (it.name = @primary_emr_uuid or it.uuid = @primary_emr_uuid)
-           and i.voided = 0 and i.patient_id = x.patient_id
+       (select i.identifier from temp_mp_identifiers i where i.patient_id = x.patient_id
          order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1)
 from (select person_id as patient_id from obs
       where voided = 0 and concept_id = @prescription_construct
@@ -132,6 +171,16 @@ from (select distinct drug_concept_id as concept_id from temp_obs_collated
       where drug_concept_id is not null) c;
 
 -- encounter-level columns (same encounter set as before: encounters of the collated obs)
+-- provider: the encounter's first provider with a name, then that person's first name, as provider() picks it
+drop temporary table if exists temp_presc_enc_providers;
+create temporary table temp_presc_enc_providers (index (encounter_id, encounter_provider_id, person_name_id))
+select ep.encounter_id, ep.encounter_provider_id, pn.person_name_id, concat(pn.given_name, ' ', pn.family_name) as name
+from (select distinct encounter_id from temp_obs_collated where encounter_id is not null) x
+inner join encounter_provider ep on ep.encounter_id = x.encounter_id
+inner join provider pv on pv.provider_id = ep.provider_id
+inner join person_name pn on pn.person_id = pv.person_id and pn.voided = 0
+where ep.voided = 0;
+
 DROP TEMPORARY TABLE IF EXISTS temp_presc_encounters;
 CREATE TEMPORARY TABLE temp_presc_encounters
 (encounter_id       int(11) primary key,
@@ -141,7 +190,9 @@ CREATE TEMPORARY TABLE temp_presc_encounters
  creator            int(11),
  provider           text);
 insert into temp_presc_encounters
-select e.encounter_id, e.visit_id, e.encounter_datetime, e.date_created, e.creator, provider(e.encounter_id)
+select e.encounter_id, e.visit_id, e.encounter_datetime, e.date_created, e.creator,
+       (select p.name from temp_presc_enc_providers p where p.encounter_id = e.encounter_id
+        order by p.encounter_provider_id, p.person_name_id limit 1)
 from (select distinct encounter_id from temp_obs_collated where encounter_id is not null) x
 inner join encounter e on e.encounter_id = x.encounter_id;
 
