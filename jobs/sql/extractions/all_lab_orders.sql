@@ -3,8 +3,8 @@ SET sql_safe_updates = 0;
 
 set @partition = '${partitionNum}';
 
-SELECT order_type_id INTO @testOrder FROM order_type WHERE uuid = '52a447d3-a64a-11e3-9aeb-50e549534c5e';
-SELECT encounter_type_id INTO @specimenCollEnc FROM encounter_type WHERE uuid = '39C09928-0CAB-4DBA-8E48-39C631FA4286';
+SET @testOrder = (SELECT order_type_id FROM order_type WHERE uuid = '52a447d3-a64a-11e3-9aeb-50e549534c5e');
+SET @specimenCollEnc = (SELECT encounter_type_id FROM encounter_type WHERE uuid = '39C09928-0CAB-4DBA-8E48-39C631FA4286');
 
 DROP TEMPORARY TABLE IF EXISTS temp_report;
 CREATE TEMPORARY TABLE temp_report

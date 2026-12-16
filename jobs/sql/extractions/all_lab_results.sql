@@ -8,7 +8,7 @@ set @partition = '${partitionNum}';
 -- ---------------------------------------------------------------
 -- Resolve lookups once up front
 -- ---------------------------------------------------------------
-SELECT concept_id INTO @not_performed FROM concept WHERE uuid = '5dc35a2a-228c-41d0-ae19-5b1e23618eda';
+SET @not_performed = (SELECT concept_id FROM concept WHERE uuid = '5dc35a2a-228c-41d0-ae19-5b1e23618eda');
 SET @result_date     = concept_from_mapping('PIH','10783');
 SET @primary_id_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
 

@@ -1,8 +1,8 @@
 SET @locale = GLOBAL_PROPERTY_VALUE('default_locale', 'en');
 set @partition = '${partitionNum}';
 
-select encounter_type_id into @checkInEncounterTypeId from encounter_type where uuid = '55a0d3ea-a4d7-4e88-8f01-5aceb2d3c61b';
-select encounter_type_id into @maternalCheckInEncounterTypeId from encounter_type where uuid = '251c03fa-a9dc-4157-855f-b016f4fae9ab';
+set @checkInEncounterTypeId = (select encounter_type_id from encounter_type where uuid = '55a0d3ea-a4d7-4e88-8f01-5aceb2d3c61b');
+set @maternalCheckInEncounterTypeId = (select encounter_type_id from encounter_type where uuid = '251c03fa-a9dc-4157-855f-b016f4fae9ab');
 
 DROP temporary TABLE IF EXISTS temp_checkins;
 create temporary table temp_checkins(

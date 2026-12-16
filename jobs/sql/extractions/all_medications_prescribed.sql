@@ -4,17 +4,17 @@ set @locale = 'en';
 -- ---------------------------------------------------------------
 -- 0. Resolve every lookup ONCE up front
 -- ---------------------------------------------------------------
-SELECT patient_identifier_type_id INTO @identifier_type FROM patient_identifier_type pit WHERE uuid ='1a2acce0-7426-11e5-a837-0800200c9a66';
-SELECT patient_identifier_type_id INTO @kgh_identifier_type FROM patient_identifier_type pit WHERE uuid ='c09a1d24-7162-11eb-8aa6-0242ac110002';
-SELECT encounter_type_id INTO @anc_intake_enc FROM encounter_type et WHERE uuid ='00e5e810-90ec-11e8-9eb6-529269fb1459';
-SELECT encounter_type_id INTO @anc_followup_enc FROM encounter_type et WHERE uuid ='00e5e946-90ec-11e8-9eb6-529269fb1459';
-SELECT encounter_type_id INTO @outpat_init_enc FROM encounter_type et WHERE uuid ='7d5853d4-67b7-4742-8492-fcf860690ed5';
-SELECT encounter_type_id INTO @outpat_followup_enc FROM encounter_type et WHERE uuid ='d8a038b5-90d2-43dc-b94b-8338b76674f3';
-SELECT encounter_type_id INTO @mch_delivery_enc FROM encounter_type et WHERE uuid ='00e5ebb2-90ec-11e8-9eb6-529269fb1459';
-SELECT encounter_type_id INTO @mh_consult_enc FROM encounter_type et WHERE uuid ='a8584ab8-cc2a-11e5-9956-625662870761';
-SELECT encounter_type_id INTO @mh_followup_enc FROM encounter_type et WHERE uuid ='9d701a81-bb83-40ea-9efc-af50f05575f2';
-SELECT encounter_type_id INTO @ncd_init_enc FROM encounter_type et WHERE uuid ='ae06d311-1866-455b-8a64-126a9bd74171';
-SELECT order_type_id INTO @order_type_id FROM order_type ot WHERE uuid ='131168f4-15f5-102d-96e4-000c29c2a5d7';
+SET @identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type pit WHERE uuid ='1a2acce0-7426-11e5-a837-0800200c9a66');
+SET @kgh_identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type pit WHERE uuid ='c09a1d24-7162-11eb-8aa6-0242ac110002');
+SET @anc_intake_enc = (SELECT encounter_type_id FROM encounter_type et WHERE uuid ='00e5e810-90ec-11e8-9eb6-529269fb1459');
+SET @anc_followup_enc = (SELECT encounter_type_id FROM encounter_type et WHERE uuid ='00e5e946-90ec-11e8-9eb6-529269fb1459');
+SET @outpat_init_enc = (SELECT encounter_type_id FROM encounter_type et WHERE uuid ='7d5853d4-67b7-4742-8492-fcf860690ed5');
+SET @outpat_followup_enc = (SELECT encounter_type_id FROM encounter_type et WHERE uuid ='d8a038b5-90d2-43dc-b94b-8338b76674f3');
+SET @mch_delivery_enc = (SELECT encounter_type_id FROM encounter_type et WHERE uuid ='00e5ebb2-90ec-11e8-9eb6-529269fb1459');
+SET @mh_consult_enc = (SELECT encounter_type_id FROM encounter_type et WHERE uuid ='a8584ab8-cc2a-11e5-9956-625662870761');
+SET @mh_followup_enc = (SELECT encounter_type_id FROM encounter_type et WHERE uuid ='9d701a81-bb83-40ea-9efc-af50f05575f2');
+SET @ncd_init_enc = (SELECT encounter_type_id FROM encounter_type et WHERE uuid ='ae06d311-1866-455b-8a64-126a9bd74171');
+SET @order_type_id = (SELECT order_type_id FROM order_type ot WHERE uuid ='131168f4-15f5-102d-96e4-000c29c2a5d7');
 
 set @prescription_construct = concept_from_mapping('PIH','10742');
 set @dosing_units = concept_from_mapping('PIH','10744');
