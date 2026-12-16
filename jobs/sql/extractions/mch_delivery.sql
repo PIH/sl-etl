@@ -108,6 +108,7 @@ INSERT INTO mch_delivery_form(patient_id, emr_id, encounter_id,encounter_locatio
 SELECT e.patient_id,patient_identifier(patient_id, @primary_emr_uuid), e.encounter_id,
        encounter_location_name(e.encounter_id),provider(e.encounter_id), encounter_datetime, visit_id, date_created, creator
 FROM temp_encounter e;
+create index mch_delivery_form_ei on mch_delivery_form(encounter_id);
 
 UPDATE mch_delivery_form SET pregnancy_program_id = patient_program_id_from_encounter(patient_id, @pregnancyProgramId ,encounter_id);
 UPDATE mch_delivery_form SET user_entered = person_name_of_user(creator);

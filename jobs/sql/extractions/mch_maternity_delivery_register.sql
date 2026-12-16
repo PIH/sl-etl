@@ -83,6 +83,7 @@ INSERT INTO mch_maternity_delivery_register(patient_id, emrid, encounter_id,loca
 SELECT e.patient_id,patient_identifier(e.patient_id,'1a2acce0-7426-11e5-a837-0800200c9a66'), e.encounter_id,
        encounter_location_name(e.encounter_id),provider(e.encounter_id)
 FROM temp_encounter e;
+create index mch_maternity_delivery_register_ei on mch_maternity_delivery_register(encounter_id);
 
 set @pih_1053 = concept_from_mapping('PIH','1053');
 set @pih_11067 = concept_from_mapping('PIH','11067');
