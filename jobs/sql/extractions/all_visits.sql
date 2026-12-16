@@ -84,7 +84,7 @@ inner join temp_users tu on tu.creator = tv.visit_creator
 set tv.user_entered = tu.creator_name;
 
 update temp_visits tv 
-inner join visit_attribute va on va.visit_id = tv.visit_id and value_reference = 'true'
+inner join visit_attribute va on va.visit_id = tv.visit_id and va.attribute_type_id = @inbornAttributeType and va.voided = 0 and va.value_reference = 'true'
 set inborn = 1;  
 
 select
