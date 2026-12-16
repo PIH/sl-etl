@@ -82,6 +82,7 @@ WHERE concept_id IN (@coded_dx, @non_coded_dx)
 CREATE INDEX all_diagnosis_e ON all_diagnosis(encounter_id);
 CREATE INDEX all_diagnosis_p ON all_diagnosis(patient_id);
 CREATE INDEX all_diagnosis_dc ON all_diagnosis(diagnosis_concept);
+CREATE INDEX all_diagnosis_ogi ON all_diagnosis(obs_group_id);
 
 -- Patient-level information
 DROP TEMPORARY TABLE IF EXISTS temp_dx_patient;

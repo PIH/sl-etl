@@ -113,6 +113,7 @@ WHERE o.concept_id = @dx_non_coded_concept_id
   AND e.voided = 0;
 
 CREATE INDEX temp_ncd_diagnoses_ei ON temp_ncd_diagnoses(encounter_id);
+CREATE INDEX temp_ncd_diagnoses_ogi ON temp_ncd_diagnoses(obs_group_id);
 
 -- Encounter-level columns
 DROP TEMPORARY TABLE IF EXISTS  temp_ncd_dx_encounters;
