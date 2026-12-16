@@ -1,5 +1,5 @@
 set @partition = '${partitionNum}';
-SELECT encounter_type_id  INTO @mch_delivery_enc_type FROM encounter_type et WHERE uuid='00e5ebb2-90ec-11e8-9eb6-529269fb1459';
+SET @mch_delivery_enc_type = (SELECT encounter_type_id FROM encounter_type et WHERE uuid='00e5ebb2-90ec-11e8-9eb6-529269fb1459');
 set @pregnancyProgramId = program('Pregnancy');
 
 DROP TEMPORARY TABLE IF EXISTS mch_delivery_form;
