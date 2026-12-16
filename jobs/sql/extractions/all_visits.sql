@@ -3,7 +3,7 @@ SELECT patient_identifier_type_id INTO @identifier_type
 FROM patient_identifier_type pit WHERE uuid ='1a2acce0-7426-11e5-a837-0800200c9a66';
 SELECT patient_identifier_type_id INTO @kgh_identifier_type 
 FROM patient_identifier_type pit WHERE uuid ='c09a1d24-7162-11eb-8aa6-0242ac110002';
-select visit_attribute_type_id into @inbornAttributeType from visit_attribute_type vat where uuid =  '86f716fc-5e26-4eb1-9484-46370cff28f0';
+set @inbornAttributeType = (select visit_attribute_type_id from visit_attribute_type vat where uuid =  '86f716fc-5e26-4eb1-9484-46370cff28f0');
 
 
 drop temporary table if exists temp_visits;
@@ -83,8 +83,9 @@ update temp_visits tv
 inner join temp_users tu on tu.creator = tv.visit_creator
 set tv.user_entered = tu.creator_name;
 
+-- inborn: the visit's non-voided "inborn" attribute is true
 update temp_visits tv 
-inner join visit_attribute va on va.visit_id = tv.visit_id and value_reference = 'true'
+inner join visit_attribute va on va.visit_id = tv.visit_id and va.attribute_type_id = @inbornAttributeType and va.voided = 0 and va.value_reference = 'true'
 set inborn = 1;  
 
 select
