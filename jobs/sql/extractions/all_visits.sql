@@ -1,8 +1,6 @@
 set @partition = '${partitionNum}';
-SELECT patient_identifier_type_id INTO @identifier_type
-FROM patient_identifier_type pit WHERE uuid ='1a2acce0-7426-11e5-a837-0800200c9a66';
-SELECT patient_identifier_type_id INTO @kgh_identifier_type 
-FROM patient_identifier_type pit WHERE uuid ='c09a1d24-7162-11eb-8aa6-0242ac110002';
+SET @identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type pit WHERE uuid ='1a2acce0-7426-11e5-a837-0800200c9a66');
+SET @kgh_identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type pit WHERE uuid ='c09a1d24-7162-11eb-8aa6-0242ac110002');
 set @inbornAttributeType = (select visit_attribute_type_id from visit_attribute_type vat where uuid =  '86f716fc-5e26-4eb1-9484-46370cff28f0');
 
 
@@ -46,10 +44,22 @@ emr_id							VARCHAR(25)
 INSERT INTO temp_identifiers(patient_id)
 select distinct patient_id from temp_visits;
 
-set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
-UPDATE temp_identifiers SET emr_id=patient_identifier(patient_id,@primary_emr_uuid );
-
 CREATE INDEX temp_identifiers_p ON temp_identifiers (patient_id);
+
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
+-- the patients' identifiers read once (P6), then each patient's preferred, then latest, as patient_identifier() picks it
+set @primary_emr_id_type = (select patient_identifier_type_id from patient_identifier_type where uuid = @primary_emr_uuid);
+DROP TEMPORARY TABLE IF EXISTS temp_patient_identifiers;
+CREATE TEMPORARY TABLE temp_patient_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+SELECT i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+FROM patient_identifier i
+WHERE i.voided = 0
+AND i.identifier_type = @primary_emr_id_type
+AND i.patient_id IN (SELECT patient_id FROM temp_identifiers);
+
+UPDATE temp_identifiers t
+SET t.emr_id = (SELECT i.identifier FROM temp_patient_identifiers i WHERE i.patient_id = t.patient_id
+              ORDER BY i.preferred DESC, i.date_created DESC, i.patient_identifier_id DESC LIMIT 1);
 
 update temp_visits tv 
 inner join temp_identifiers ti on ti.patient_id = tv.patient_id
@@ -61,8 +71,9 @@ inner join visit_type vt on vt.visit_type_id = t.visit_type_id
 set t.visit_type = vt.name;
 
 -- locations
-update temp_visits tv 
-set tv.visit_location = location_name(location_id);
+update temp_visits tv
+inner join location l on l.location_id = tv.location_id
+set tv.visit_location = l.name;
 
 -- user entered
 DROP TEMPORARY TABLE IF EXISTS temp_users;
@@ -77,7 +88,17 @@ select distinct visit_creator from temp_visits;
 
 CREATE INDEX temp_users_c ON temp_users(creator);
 
-update temp_users t set creator_name  = person_name_of_user(creator);	
+-- the users' names read once (P6), then each user's preferred, then latest, as person_name_of_user() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_user_names;
+CREATE TEMPORARY TABLE temp_user_names (index (user_id, preferred, date_created, person_name_id))
+SELECT u.user_id, pn.preferred, pn.date_created, pn.person_name_id, pn.given_name, pn.family_name
+FROM users u
+INNER JOIN person_name pn ON pn.person_id = u.person_id AND pn.voided = 0
+WHERE u.user_id IN (SELECT creator FROM temp_users);
+
+UPDATE temp_users t
+SET t.creator_name = (SELECT concat(n.given_name, ' ', n.family_name) FROM temp_user_names n WHERE n.user_id = t.creator
+                    ORDER BY n.preferred DESC, n.date_created DESC, n.person_name_id DESC LIMIT 1);
 
 update temp_visits tv 
 inner join temp_users tu on tu.creator = tv.visit_creator
