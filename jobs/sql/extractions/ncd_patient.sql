@@ -1,19 +1,20 @@
 -- Note!  this script, which is for an etl, has a cloned script for an EMR export in config-pihsl
 
-SELECT encounter_type_id  INTO @ncd_init FROM encounter_type et WHERE uuid='ae06d311-1866-455b-8a64-126a9bd74171';
-SELECT encounter_type_id  INTO @ncd_followup FROM encounter_type et WHERE uuid='5cbfd6a2-92d9-4ad0-b526-9d29bfe1d10c';
-SELECT encounter_type_id INTO @NCDFollowupPart1 FROM encounter_type where uuid = 'e02a8c32-4f14-4ff7-a4e9-2f087d9a1cf7'; 
-SELECT encounter_type_id INTO @NCDFollowupPart2 FROM encounter_type where uuid = '6a3afa6f-8f78-44a9-80c9-3f4f3b6ad8f2'; 
-SELECT encounter_type_id INTO @NCDInitialPart1 FROM encounter_type where uuid = '48c413c4-e7f6-491a-8431-900451fe8a32'; 
-SELECT encounter_type_id INTO @NCDInitialPart2 FROM encounter_type where uuid = '43423212-6f70-4df8-a9f7-2aef88df1ee2'; 
+set @ncd_init = (SELECT encounter_type_id FROM encounter_type et WHERE uuid='ae06d311-1866-455b-8a64-126a9bd74171');
+set @ncd_followup = (SELECT encounter_type_id FROM encounter_type et WHERE uuid='5cbfd6a2-92d9-4ad0-b526-9d29bfe1d10c');
+set @NCDFollowupPart1 = (SELECT encounter_type_id FROM encounter_type where uuid = 'e02a8c32-4f14-4ff7-a4e9-2f087d9a1cf7'); 
+set @NCDFollowupPart2 = (SELECT encounter_type_id FROM encounter_type where uuid = '6a3afa6f-8f78-44a9-80c9-3f4f3b6ad8f2'); 
+set @NCDInitialPart1 = (SELECT encounter_type_id FROM encounter_type where uuid = '48c413c4-e7f6-491a-8431-900451fe8a32'); 
+set @NCDInitialPart2 = (SELECT encounter_type_id FROM encounter_type where uuid = '43423212-6f70-4df8-a9f7-2aef88df1ee2'); 
 
-SELECT program_id  INTO @ncd_program FROM program p WHERE uuid='515796ec-bf3a-11e7-abc4-cec278b6b50a';
-SELECT encounter_type_id INTO @labResultEnc FROM encounter_type WHERE uuid= '4d77916a-0620-11e5-a6c0-1697f925ec7b';
-SELECT concept_id INTO @order_number FROM concept WHERE UUID = '393dec41-2fb5-428f-acfa-36ea85da6666'; 
-SELECT concept_id INTO @result_date FROM concept WHERE UUID = '68d6bd27-37ff-4d7a-87a0-f5e0f9c8dcc0'; 
-SELECT concept_id INTO @test_location FROM concept WHERE UUID = GLOBAL_PROPERTY_VALUE('labworkflowowa.locationOfLaboratory', 'Unknown Location'); -- test location may differ by implementation
-SELECT concept_id INTO @test_status FROM concept WHERE UUID = '7e0cf626-dbe8-42aa-9b25-483b51350bf8'; 
-SELECT concept_id INTO @collection_date_estimated FROM concept WHERE UUID = '87f506e3-4433-40ec-b16c-b3c65e402989'; 
+set @ncd_program = (SELECT program_id FROM program p WHERE uuid='515796ec-bf3a-11e7-abc4-cec278b6b50a');
+set @labResultEnc = (SELECT encounter_type_id FROM encounter_type WHERE uuid= '4d77916a-0620-11e5-a6c0-1697f925ec7b');
+set @order_number = (SELECT concept_id FROM concept WHERE UUID = '393dec41-2fb5-428f-acfa-36ea85da6666'); 
+set @result_date = (SELECT concept_id FROM concept WHERE UUID = '68d6bd27-37ff-4d7a-87a0-f5e0f9c8dcc0'); 
+set @test_location_uuid = GLOBAL_PROPERTY_VALUE('labworkflowowa.locationOfLaboratory', 'Unknown Location'); -- test location may differ by implementation
+set @test_location = (SELECT concept_id FROM concept WHERE UUID = @test_location_uuid);
+set @test_status = (SELECT concept_id FROM concept WHERE UUID = '7e0cf626-dbe8-42aa-9b25-483b51350bf8'); 
+set @collection_date_estimated = (SELECT concept_id FROM concept WHERE UUID = '87f506e3-4433-40ec-b16c-b3c65e402989'); 
 
 SET @partition = '${partitionNum}';
 
