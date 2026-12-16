@@ -105,6 +105,7 @@ CREATE TEMPORARY TABLE temp_spec
 
 CREATE  INDEX order_number ON temp_spec(order_number);
 
+SET @specimen_order_number = CONCEPT_FROM_MAPPING('PIH','10781');
 INSERT INTO temp_spec (
     specimen_encounter_id,
     visit_id,
@@ -118,7 +119,7 @@ SELECT
     o.value_text
 FROM
     encounter e
-    INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0 AND o.concept_id =  CONCEPT_FROM_MAPPING('PIH','10781')
+    INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0 AND o.concept_id = @specimen_order_number
 WHERE e.encounter_type = @specimenCollEnc
       AND e.voided = 0;
 
