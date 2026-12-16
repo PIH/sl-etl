@@ -61,7 +61,12 @@ WHERE a.voided = 0 and p.voided = 0;
 -- note the date_appointment_scheduled function will return the date appointement scheduled only if that column exists on the patient_appointment table
 -- otherwise it will return null
 -- the update statement can be moved into the insert statement above at some point after that column is added in all databases
-update temp_appointments t set date_issued = date(date_appointment_scheduled(t.appointment_id));
+-- the column is checked once (date_appointment_scheduled() checked it for every appointment), then one joined update
+set @date_issued_column = if(column_exists('patient_appointment','date_appointment_scheduled'), 'date_appointment_scheduled', 'date_created');
+set @date_issued_sql = concat('update temp_appointments t inner join patient_appointment a on a.patient_appointment_id = t.appointment_id set t.date_issued = date(a.', @date_issued_column, ')');
+prepare date_issued_stmt from @date_issued_sql;
+execute date_issued_stmt;
+deallocate prepare date_issued_stmt;
 
 set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
 update temp_appointments set emr_id = patient_identifier(patient_id, @primary_emr_uuid);
