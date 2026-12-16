@@ -50,12 +50,18 @@ UPDATE temp_users u SET u.person_name_id =
 UPDATE temp_users u INNER JOIN person_name n on n.person_name_id = u.person_name_id
 SET u.first_name = n.given_name, u.last_name = n.family_name;
 
--- provider role names (once per role)
+-- provider role names, from provider_role or, where that table doesn't exist, providermanagement_provider_role,
+-- as provider_role_name() reads them, joined in one prepared insert
 DROP TEMPORARY TABLE IF EXISTS temp_users_roles;
 CREATE TEMPORARY TABLE temp_users_roles (provider_role_id int primary key, provider_role varchar(255));
-INSERT INTO temp_users_roles
-SELECT r.provider_role_id, provider_role_name(r.provider_role_id)
-FROM (select distinct provider_role_id from provider where provider_role_id is not null) r;
+SET @provider_role_table = IF(table_exists('provider_role'), 'provider_role', 'providermanagement_provider_role');
+SET @provider_role_sql = CONCAT('INSERT INTO temp_users_roles ',
+    'SELECT r.provider_role_id, pr.name ',
+    'FROM (select distinct provider_role_id from provider where provider_role_id is not null) r ',
+    'LEFT JOIN ', @provider_role_table, ' pr on pr.provider_role_id = r.provider_role_id');
+PREPARE users_roles_stmt FROM @provider_role_sql;
+EXECUTE users_roles_stmt;
+DEALLOCATE PREPARE users_roles_stmt;
 
 -- provider type of the person's latest provider (a person can have several)
 UPDATE temp_users u

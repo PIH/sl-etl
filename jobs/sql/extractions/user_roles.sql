@@ -34,12 +34,18 @@ FROM        user_role ur
 WHERE       ur.role not like 'Application Role: %' and ur.role not like 'Privilege Level: %'
 ;
 
--- provider role names (once per role)
+-- provider role names, from provider_role or, where that table doesn't exist, providermanagement_provider_role,
+-- as provider_role_name() reads them, joined in one prepared insert
 DROP TEMPORARY TABLE IF EXISTS temp_user_roles_provider_roles;
 CREATE TEMPORARY TABLE temp_user_roles_provider_roles (provider_role_id int primary key, provider_role varchar(255));
-INSERT INTO temp_user_roles_provider_roles
-SELECT r.provider_role_id, provider_role_name(r.provider_role_id)
-FROM (select distinct provider_role_id from provider where provider_role_id is not null) r;
+SET @provider_role_table = IF(table_exists('provider_role'), 'provider_role', 'providermanagement_provider_role');
+SET @provider_role_sql = CONCAT('INSERT INTO temp_user_roles_provider_roles ',
+    'SELECT r.provider_role_id, pr.name ',
+    'FROM (select distinct provider_role_id from provider where provider_role_id is not null) r ',
+    'LEFT JOIN ', @provider_role_table, ' pr on pr.provider_role_id = r.provider_role_id');
+PREPARE user_roles_roles_stmt FROM @provider_role_sql;
+EXECUTE user_roles_roles_stmt;
+DEALLOCATE PREPARE user_roles_roles_stmt;
 
 INSERT INTO temp_user_roles(user_id, role_type, role_value)
 SELECT      u.user_id, 'Provider Type', r.provider_role
