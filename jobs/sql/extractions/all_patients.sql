@@ -280,8 +280,9 @@ update temp_patients t set last_modified_datetime =
 			last_modified_patient);
 
 -- patient url
+set @host_url = SUBSTRING_INDEX(global_property_value('host.url',null), "/", 3);
 update temp_patients t 
-set patient_url = SUBSTRING_INDEX(global_property_value('host.url',null), "/", 3);
+set patient_url = @host_url;
 
 -- final select
 SELECT 
