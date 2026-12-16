@@ -155,16 +155,46 @@ INSERT INTO dist_patients(patient_id)
 SELECT DISTINCT patient_id FROM temp_report;
 
 -- Individual columns are populated here:
-UPDATE dist_patients dp
-SET dp.emr_id = primary_emr_id(patient_id);
+-- identifiers of the three types read once (P6), then for each patient the preferred, then latest,
+-- as patient_identifier() picks it
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
+set @wellbody_emr_uuid = '1a2acce0-7426-11e5-a837-0800200c9a66';
+set @kgh_emr_uuid = 'c09a1d24-7162-11eb-8aa6-0242ac110002';
+DROP TEMPORARY TABLE IF EXISTS temp_lab_order_identifiers;
+CREATE TEMPORARY TABLE temp_lab_order_identifiers (index (patient_id, type_key, preferred, date_created, patient_identifier_id))
+select 'primary' as type_key, i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
+where (it.name = @primary_emr_uuid or it.uuid = @primary_emr_uuid) and i.voided = 0
+union all
+select 'wellbody', i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
+where (it.name = @wellbody_emr_uuid or it.uuid = @wellbody_emr_uuid) and i.voided = 0
+union all
+select 'kgh', i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
+where (it.name = @kgh_emr_uuid or it.uuid = @kgh_emr_uuid) and i.voided = 0;
 
 UPDATE dist_patients dp
-SET dp.wellbody_emr_id= patient_identifier(patient_id,'1a2acce0-7426-11e5-a837-0800200c9a66');
+SET dp.emr_id =
+	(select i.identifier from temp_lab_order_identifiers i where i.patient_id = dp.patient_id and i.type_key = 'primary'
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
 
 UPDATE dist_patients dp
-SET dp.kgh_emr_id= patient_identifier(patient_id,'c09a1d24-7162-11eb-8aa6-0242ac110002');
+SET dp.wellbody_emr_id =
+	(select i.identifier from temp_lab_order_identifiers i where i.patient_id = dp.patient_id and i.type_key = 'wellbody'
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
 
-UPDATE dist_patients SET gender = GENDER(patient_id);
+UPDATE dist_patients dp
+SET dp.kgh_emr_id =
+	(select i.identifier from temp_lab_order_identifiers i where i.patient_id = dp.patient_id and i.type_key = 'kgh'
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
+
+UPDATE dist_patients dp
+INNER JOIN person p ON p.person_id = dp.patient_id AND p.voided = 0
+SET dp.gender = p.gender;
 
 -- registration location: each patient's first registration encounter, found in one grouped pass, as loc_registered() picks it (P6)
 set @registration_enc_type = (select encounter_type_id from encounter_type where uuid = '873f968a-73a8-4f9c-ac78-9f4778b751b6');
@@ -180,7 +210,8 @@ group by e.patient_id;
 UPDATE dist_patients dp
 INNER JOIN temp_first_registration r ON r.patient_id = dp.patient_id
 INNER JOIN encounter e ON e.encounter_id = r.encounter_id
-SET dp.loc_registered = location_name(e.location_id);
+INNER JOIN location l ON l.location_id = e.location_id
+SET dp.loc_registered = l.name;
 
 -- unknown patients: those with a non-voided "Unknown patient" attribute, read once, as unknown_patient() finds them (P6)
 set @unknown_patient_type = (select person_attribute_type_id from person_attribute_type where name = 'Unknown patient');
@@ -205,7 +236,11 @@ tr.gender=dp.gender,
 tr.loc_registered=dp.loc_registered,
 tr.unknown_patient=dp.unknown_patient;
 
-UPDATE temp_report SET age_at_encounter = AGE_AT_ENC(patient_id,order_encounter_id);
+-- as age_at_enc() computes it: the order encounter's patient, if it is the order's patient
+UPDATE temp_report t
+INNER JOIN encounter e ON e.encounter_id = t.order_encounter_id
+INNER JOIN person p ON p.person_id = e.patient_id AND p.person_id = t.patient_id
+SET t.age_at_encounter = TIMESTAMPDIFF(YEAR, p.birthdate, e.encounter_datetime);
 UPDATE temp_report SET orderable = IFNULL(CONCEPT_NAME(order_concept_id, @locale),CONCEPT_NAME(order_concept_id, 'en'));
 -- status is derived by the order fulfiller status and other fields
 UPDATE temp_report t SET status =
@@ -218,11 +253,43 @@ UPDATE temp_report t SET status =
        ELSE 'Ordered'
     END ;
 
-UPDATE temp_report t SET orderer_provider_type = PROVIDER_TYPE(t.order_encounter_id);
-UPDATE temp_report t SET ordering_location = ENCOUNTER_LOCATION_NAME(t.order_encounter_id);
+-- orderer provider type: the role of the order encounter's first provider (lowest encounter_provider_id) that has one,
+-- as provider_type() picks it; the role table is chosen once (provider_type() checked for it on every row)
+set @provider_role_table = if(table_exists('provider_role'), 'provider_role', 'providermanagement_provider_role');
+DROP TEMPORARY TABLE IF EXISTS temp_order_provider_roles;
+set @provider_roles_sql = concat(
+	'create temporary table temp_order_provider_roles (index (encounter_id, encounter_provider_id)) ',
+	'select ep.encounter_id, ep.encounter_provider_id, pr.name ',
+	'from (select distinct order_encounter_id from temp_report) t ',
+	'inner join encounter_provider ep on ep.encounter_id = t.order_encounter_id and ep.voided = 0 ',
+	'inner join provider pv on pv.provider_id = ep.provider_id ',
+	'inner join ', @provider_role_table, ' pr on pr.provider_role_id = pv.provider_role_id');
+prepare provider_roles_stmt from @provider_roles_sql;
+execute provider_roles_stmt;
+deallocate prepare provider_roles_stmt;
+
+UPDATE temp_report t SET orderer_provider_type =
+	(select r.name from temp_order_provider_roles r where r.encounter_id = t.order_encounter_id
+	order by r.encounter_provider_id limit 1);
+
+UPDATE temp_report t
+INNER JOIN encounter e ON e.encounter_id = t.order_encounter_id
+INNER JOIN location l ON l.location_id = e.location_id
+SET t.ordering_location = l.name;
+
+-- user entered: names read once, then the preferred, then latest, as person_name_of_user() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_lab_order_user_names;
+CREATE TEMPORARY TABLE temp_lab_order_user_names (index (user_id, preferred, date_created, person_name_id))
+select u.user_id, pn.preferred, pn.date_created, pn.person_name_id, concat(pn.given_name, ' ', pn.family_name) as user_name
+from (select distinct creator from temp_report) c
+inner join users u on u.user_id = c.creator
+inner join person_name pn on pn.person_id = u.person_id
+where pn.voided = 0;
 
 update temp_report t
-set user_entered = person_name_of_user(creator);
+set user_entered =
+	(select n.user_name from temp_lab_order_user_names n where n.user_id = t.creator
+	order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1);
 
 update temp_report t
   inner join encounter e on e.encounter_id = t.specimen_encounter_id
