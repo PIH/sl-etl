@@ -225,10 +225,26 @@ ALTER TABLE temp_obs_pivoted
     ADD COLUMN other_risk_factors varchar(255);
 
 -- obs_group lookups can't be pivoted; kept as UPDATEs
-UPDATE temp_obs_pivoted SET hiv_rapid_test_obs_group_id = obs_group_id_from_obs(hiv_rapid_test_obs_id);
-UPDATE temp_obs_pivoted SET hiv_rapid_test_reason_not_performed = obs_from_group_id_value_coded_list_using_concept_id(hiv_rapid_test_obs_group_id, @hiv_rapid_test_reason_not_performed, 'en');
-UPDATE temp_obs_pivoted SET syphilis_rapid_test_obs_group_id = obs_group_id_from_obs(syphilis_rapid_test_obs_id);
-UPDATE temp_obs_pivoted SET syphilis_rapid_test_reason_not_performed = obs_from_group_id_value_coded_list_using_concept_id(syphilis_rapid_test_obs_group_id, @syphilis_rapid_test_reason_not_performed, 'en');
+-- rapid tests' obs groups and reasons not performed, from temp_obs, which holds the groups' members (P6)
+create index temp_obs_oi on temp_obs(obs_id);
+UPDATE temp_obs_pivoted t
+INNER JOIN temp_obs o ON o.obs_id = t.hiv_rapid_test_obs_id
+SET t.hiv_rapid_test_obs_group_id = o.obs_group_id;
+UPDATE temp_obs_pivoted t
+INNER JOIN
+    (select obs_group_id, group_concat(distinct concept_name(value_coded, 'en') order by concept_name(value_coded, 'en') separator ' | ') as reasons
+    from temp_obs where concept_id = @hiv_rapid_test_reason_not_performed and obs_group_id is not null group by obs_group_id) r
+    ON r.obs_group_id = t.hiv_rapid_test_obs_group_id
+SET t.hiv_rapid_test_reason_not_performed = r.reasons;
+UPDATE temp_obs_pivoted t
+INNER JOIN temp_obs o ON o.obs_id = t.syphilis_rapid_test_obs_id
+SET t.syphilis_rapid_test_obs_group_id = o.obs_group_id;
+UPDATE temp_obs_pivoted t
+INNER JOIN
+    (select obs_group_id, group_concat(distinct concept_name(value_coded, 'en') order by concept_name(value_coded, 'en') separator ' | ') as reasons
+    from temp_obs where concept_id = @syphilis_rapid_test_reason_not_performed and obs_group_id is not null group by obs_group_id) r
+    ON r.obs_group_id = t.syphilis_rapid_test_obs_group_id
+SET t.syphilis_rapid_test_reason_not_performed = r.reasons;
 set @pih_11673 = concept_from_mapping('PIH','11673');
 set @pih_5622 = concept_from_mapping('PIH','5622');
 

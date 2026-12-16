@@ -154,13 +154,30 @@ UPDATE temp_anc_encs t SET ferrous_sulfate_folic_acid = obs_value_coded_as_boole
 UPDATE temp_anc_encs t SET high_risk_factors = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @high_risk_factors,'en');
 UPDATE temp_anc_encs t SET hiv_counsel_and_test = obs_value_coded_as_boolean_from_temp_using_concept_id(encounter_id, @hiv_counsel_and_test);
 UPDATE temp_anc_encs t SET hiv_rapid_test_obs_id = obs_id_from_temp_using_concept_id(encounter_id, @hiv_rapid_test_result, 0);
-UPDATE temp_anc_encs t SET hiv_rapid_test_obs_group_id = obs_group_id_from_obs(hiv_rapid_test_obs_id);
-UPDATE temp_anc_encs t SET hiv_rapid_test_result = value_coded_name(hiv_rapid_test_obs_id, 'en');
-UPDATE temp_anc_encs t SET hiv_rapid_test_reason_not_performed = obs_from_group_id_value_coded_list_using_concept_id(hiv_rapid_test_obs_group_id, @hiv_rapid_test_reason_not_performed, 'en');
+-- rapid tests' obs groups, results and reasons not performed, from temp_obs, which holds the groups' members (P6)
+-- (value_coded_name() used @locale whatever locale it was given)
+create index temp_obs_oi on temp_obs(obs_id);
+UPDATE temp_anc_encs t
+INNER JOIN temp_obs o ON o.obs_id = t.hiv_rapid_test_obs_id
+SET t.hiv_rapid_test_obs_group_id = o.obs_group_id,
+    t.hiv_rapid_test_result = concept_name(o.value_coded, @locale);
+UPDATE temp_anc_encs t
+INNER JOIN
+    (select obs_group_id, group_concat(distinct concept_name(value_coded, 'en') order by concept_name(value_coded, 'en') separator ' | ') as reasons
+    from temp_obs where concept_id = @hiv_rapid_test_reason_not_performed and obs_group_id is not null group by obs_group_id) r
+    ON r.obs_group_id = t.hiv_rapid_test_obs_group_id
+SET t.hiv_rapid_test_reason_not_performed = r.reasons;
 UPDATE temp_anc_encs t SET syphilis_rapid_test_obs_id = obs_id_from_temp_using_concept_id(encounter_id, @syphilis_rapid_test_result, 0);
-UPDATE temp_anc_encs t SET syphilis_rapid_test_obs_group_id = obs_group_id_from_obs(syphilis_rapid_test_obs_id);
-UPDATE temp_anc_encs t SET syphilis_rapid_test_result = value_coded_name(syphilis_rapid_test_obs_id, 'en');
-UPDATE temp_anc_encs t SET syphilis_rapid_test_reason_not_performed = obs_from_group_id_value_coded_list_using_concept_id(syphilis_rapid_test_obs_group_id, @syphilis_rapid_test_reason_not_performed, 'en');
+UPDATE temp_anc_encs t
+INNER JOIN temp_obs o ON o.obs_id = t.syphilis_rapid_test_obs_id
+SET t.syphilis_rapid_test_obs_group_id = o.obs_group_id,
+    t.syphilis_rapid_test_result = concept_name(o.value_coded, @locale);
+UPDATE temp_anc_encs t
+INNER JOIN
+    (select obs_group_id, group_concat(distinct concept_name(value_coded, 'en') order by concept_name(value_coded, 'en') separator ' | ') as reasons
+    from temp_obs where concept_id = @syphilis_rapid_test_reason_not_performed and obs_group_id is not null group by obs_group_id) r
+    ON r.obs_group_id = t.syphilis_rapid_test_obs_group_id
+SET t.syphilis_rapid_test_reason_not_performed = r.reasons;
 UPDATE temp_anc_encs t SET hep_b_test_result = obs_value_coded_list_from_temp_using_concept_id(encounter_id, @hep_b_test_result,'en');
 UPDATE temp_anc_encs t SET iptp_sp_malaria = obs_value_coded_as_boolean_from_temp_using_concept_id(encounter_id, @iptp_sp_malaria);
 UPDATE temp_anc_encs t SET llin = obs_value_coded_as_boolean_from_temp_using_concept_id(encounter_id, @llin);
