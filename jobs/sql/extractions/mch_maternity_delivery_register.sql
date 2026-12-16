@@ -69,12 +69,13 @@ create index temp_obs_ci2 on temp_obs(obs_id);
 create index temp_obs_ci3 on temp_obs(obs_group_id,concept_id);
 create index temp_obs_ci4 on temp_obs(encounter_id, concept_id);
 
+set @pac_type = concept_from_mapping('PIH','14376');
 DROP TEMPORARY TABLE if exists temp_obs_pac;
 CREATE TEMPORARY TABLE temp_obs_pac
 select o.obs_id, concept_name(value_coded,'en') pac_type, o.encounter_id, o.person_id
 from obs o inner join temp_encounter t on o.encounter_id = t.encounter_id
 where o.voided = 0
-AND o.concept_id = concept_from_mapping('PIH','14376');
+AND o.concept_id = @pac_type;
 
 create index temp_obs_pac_ei on temp_obs_pac(encounter_id, person_id);
 
@@ -140,6 +141,7 @@ UPDATE mch_maternity_delivery_register SET breastfeeding=obs_value_coded_list_fr
 -- Diagnosis
 SELECT concept_from_mapping('PIH','14391') INTO @prior_visit_diagnosis;
 
+set @diagnosis = concept_from_mapping('PIH','3064');
 drop table if exists temp_mh_initial_diagnosis;
 create temporary table temp_mh_initial_diagnosis
 (row_num int)
@@ -151,7 +153,7 @@ select
        date_created,
        obs_id
 from   temp_obs
-where  concept_id = concept_from_mapping('PIH','3064'); -- @prior_visit_diagnosis
+where  concept_id = @diagnosis; -- @prior_visit_diagnosis
 
 -- row_num = 1 + the number of the encounter's rows before it by obs_group_id (a missing group first),
 -- date_created, obs_id; counted against a copy (a temporary table can't be opened twice in one statement)
@@ -199,6 +201,7 @@ update mch_maternity_delivery_register e
 set e.final_diagnosis_3 = o.diagnosis
 where o.row_num =6;
 
+set @diagnosis_non_coded = concept_from_mapping('PIH','7416');
 drop table if exists temp_mh_other_diagnosis;
 create temporary table temp_mh_other_diagnosis
 (row_num int)
@@ -210,7 +213,7 @@ select
        date_created,
        obs_id
 from   temp_obs
-where  concept_id = concept_from_mapping('PIH','7416');
+where  concept_id = @diagnosis_non_coded;
 
 -- row_num = 1 + the number of the encounter's rows before it by obs_group_id (a missing group first),
 -- date_created, obs_id; counted against a copy (a temporary table can't be opened twice in one statement)
