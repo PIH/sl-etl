@@ -85,7 +85,7 @@ select p.provider_id, provider_name_from_provider_id(p.provider_id), p.provider_
 from provider p
 left join temp_ae_roles r on r.provider_role_id = p.provider_role_id;
 
--- one provider per encounter (lowest encounter_provider_id)
+-- one provider per encounter (lowest non-voided encounter_provider_id)
 drop temporary table if exists temp_ae_enc_provider;
 create temporary table temp_ae_enc_provider
 (encounter_id int(11) primary key,
@@ -94,6 +94,7 @@ insert into temp_ae_enc_provider
 select ep.encounter_id, ep.provider_id
 from (select encounter_id, min(encounter_provider_id) as encounter_provider_id
       from encounter_provider
+      where voided = 0
       group by encounter_id) f
 inner join encounter_provider ep on ep.encounter_provider_id = f.encounter_provider_id;
 
