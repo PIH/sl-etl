@@ -170,6 +170,7 @@ dosing_instructions prescription
 FROM medication_dispense md 
 LEFT OUTER JOIN order_frequency of2 ON of2.order_frequency_id = md.frequency
 where md.status = @complete_status
+and md.voided = 0
 order by md.medication_dispense_id;
 
 -- update location
