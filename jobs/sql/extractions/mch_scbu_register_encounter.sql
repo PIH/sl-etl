@@ -1,6 +1,6 @@
 set @partition = '${partitionNum}';
-select encounter_type_id  into @scbu_enc
-from encounter_type et where uuid='3790ecc6-bc63-48f8-9104-f81dc90ee21c';
+set @scbu_enc = (select encounter_type_id
+from encounter_type et where uuid='3790ecc6-bc63-48f8-9104-f81dc90ee21c');
 
 drop temporary table if exists temp_scbu_encs;
 create temporary table temp_scbu_encs
