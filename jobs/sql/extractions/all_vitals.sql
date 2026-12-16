@@ -56,7 +56,19 @@ INSERT INTO temp_identifiers(patient_id)
 select distinct patient_id from temp_vitals;
 
 set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
-update temp_identifiers t set emr_id  = patient_identifier(patient_id, @primary_emr_uuid);	
+-- the patients' primary identifiers read once (P6), then the preferred, then latest, as patient_identifier() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_vitals_identifiers;
+CREATE TEMPORARY TABLE temp_vitals_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join patient_identifier_type it on it.patient_identifier_type_id = i.identifier_type
+inner join temp_identifiers p on p.patient_id = i.patient_id
+where (it.name = @primary_emr_uuid or it.uuid = @primary_emr_uuid)
+and i.voided = 0;
+
+update temp_identifiers t set emr_id =
+	(select i.identifier from temp_vitals_identifiers i where i.patient_id = t.patient_id
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
 
 CREATE INDEX temp_identifiers_p ON temp_identifiers (patient_id);
 
@@ -88,7 +100,18 @@ provider_name					VARCHAR(255)
 INSERT INTO temp_providers(provider_id)
 select distinct provider_id from temp_vitals tv;
 
-update temp_providers t set provider_name = provider_name_from_provider_id(provider_id);
+-- the providers' names read once, then the preferred, then latest, as provider_name_from_provider_id() picks it
+DROP TEMPORARY TABLE IF EXISTS temp_provider_names;
+CREATE TEMPORARY TABLE temp_provider_names (index (provider_id, preferred, date_created, person_name_id))
+select p.provider_id, pn.preferred, pn.date_created, pn.person_name_id, concat(pn.given_name, ' ', pn.family_name) as provider_name
+from provider p
+inner join temp_providers t on t.provider_id = p.provider_id
+inner join person_name pn on pn.person_id = p.person_id
+where pn.voided = 0;
+
+update temp_providers t set provider_name =
+	(select n.provider_name from temp_provider_names n where n.provider_id = t.provider_id
+	order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1);
 
 CREATE INDEX temp_providers_p ON temp_providers(provider_id);
 
@@ -107,7 +130,7 @@ location_name	VARCHAR(255)
 INSERT INTO temp_locations(location_id)
 select distinct encounter_location_id from temp_vitals tv;
 
-update temp_locations t set location_name  = location_name(location_id);	
+update temp_locations t inner join location l on l.location_id = t.location_id set t.location_name = l.name;
 
 CREATE INDEX temp_locations_l ON temp_locations (location_id);
 
@@ -126,7 +149,7 @@ user_entered				VARCHAR(255)
 INSERT INTO temp_creators(creator)
 select distinct creator from temp_vitals tv;
 
-update temp_creators t set user_entered  = username(creator);	
+update temp_creators t inner join users u on u.user_id = t.creator set t.user_entered = ifnull(u.username, u.system_id);
 
 CREATE INDEX temp_creators_c ON temp_creators (creator);
 
