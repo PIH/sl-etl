@@ -247,16 +247,23 @@ from temp_ecs_details;
 -- ---------------------------------------------------------------------
 drop temporary table if exists temp_ecs_user_role;
 create temporary table temp_ecs_user_role (user_id int primary key, provider_type varchar(255));
-insert into temp_ecs_user_role
-select u.user_id, coalesce(min(provider_role_name(p.provider_role_id)), 'No provider role')
-from users u
-left join provider p on p.person_id = u.person_id and p.retired = 0
-group by u.user_id;
+-- role names from provider_role, or providermanagement_provider_role where that table doesn't exist,
+-- as provider_role_name() reads them, joined in one prepared insert
+set @provider_role_table = if(table_exists('provider_role'), 'provider_role', 'providermanagement_provider_role');
+set @user_role_sql = concat('insert into temp_ecs_user_role ',
+    'select u.user_id, coalesce(min(pr.name), ''No provider role'') ',
+    'from users u ',
+    'left join provider p on p.person_id = u.person_id and p.retired = 0 ',
+    'left join ', @provider_role_table, ' pr on pr.provider_role_id = p.provider_role_id ',
+    'group by u.user_id');
+prepare user_role_stmt from @user_role_sql;
+execute user_role_stmt;
+deallocate prepare user_role_stmt;
 
 drop temporary table if exists temp_ecs_loc;
 create temporary table temp_ecs_loc (location_id int primary key, location_name varchar(255), mcoe_location tinyint);
 insert into temp_ecs_loc
-select l.location_id, location_name(l.location_id),
+select l.location_id, l.name,
        if(exists (select 1 from temp_ecs_mcoe_locations m where m.location_id = l.location_id), 1, 0)
 from location l;
 
