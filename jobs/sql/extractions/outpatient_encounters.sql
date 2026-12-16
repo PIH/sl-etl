@@ -1,11 +1,11 @@
 
 -- --------- outpatient table 
 set @partition = '${partitionNum}';
-SELECT patient_identifier_type_id INTO @identifier_type FROM patient_identifier_type pit WHERE uuid ='1a2acce0-7426-11e5-a837-0800200c9a66';
-SELECT patient_identifier_type_id INTO @kgh_identifier_type FROM patient_identifier_type pit WHERE uuid ='c09a1d24-7162-11eb-8aa6-0242ac110002';
-SELECT patient_identifier_type_id INTO @hiv_identifier_type FROM patient_identifier_type pit WHERE uuid ='139766e8-15f5-102d-96e4-000c29c2a5d7';
-SELECT encounter_type_id INTO @OutpatientInit FROM encounter_type where uuid = '7d5853d4-67b7-4742-8492-fcf860690ed5';
-SELECT encounter_type_id INTO @OutpatientFollowup FROM encounter_type where uuid = 'd8a038b5-90d2-43dc-b94b-8338b76674f3';
+set @identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type pit WHERE uuid ='1a2acce0-7426-11e5-a837-0800200c9a66');
+set @kgh_identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type pit WHERE uuid ='c09a1d24-7162-11eb-8aa6-0242ac110002');
+set @hiv_identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type pit WHERE uuid ='139766e8-15f5-102d-96e4-000c29c2a5d7');
+set @OutpatientInit = (SELECT encounter_type_id FROM encounter_type where uuid = '7d5853d4-67b7-4742-8492-fcf860690ed5');
+set @OutpatientFollowup = (SELECT encounter_type_id FROM encounter_type where uuid = 'd8a038b5-90d2-43dc-b94b-8338b76674f3');
 
 
 drop temporary table if exists outpatient_encs;
@@ -42,31 +42,62 @@ hiv_counseling             boolean,
 family_planning_counseling boolean,      
 disposition                varchar(255), 
 disposition_comment        text,         
-next_visit_date            date          
+next_visit_date            date,
+creator                    int
 );
 
 insert into outpatient_encs(patient_id, encounter_id, visit_id, encounter_datetime,
-datetime_entered, user_entered, encounter_type)
-select patient_id, encounter_id, visit_id, encounter_datetime, date_created, creator, encounter_type_name_from_id(encounter_type)
+datetime_entered, creator, encounter_type, encounter_location)
+select e.patient_id, e.encounter_id, e.visit_id, e.encounter_datetime, e.date_created, e.creator, et.name, l.name
 from encounter e
+left join encounter_type et on et.encounter_type_id = e.encounter_type
+left join location l on l.location_id = e.location_id
 where e.voided = 0
-AND encounter_type IN (@OutpatientInit, @OutpatientFollowup)
-ORDER BY encounter_datetime desc;
+AND e.encounter_type IN (@OutpatientInit, @OutpatientFollowup)
+ORDER BY e.encounter_datetime desc;
 
 create index outpatient_encs_ei on outpatient_encs(encounter_id);
 
-UPDATE outpatient_encs
-set user_entered = person_name_of_user(user_entered);
+-- user entered: the creators' non-voided names, then the preferred, then latest, as person_name_of_user() picks it (P6)
+drop temporary table if exists temp_outpatient_user_names;
+create temporary table temp_outpatient_user_names (index (user_id, preferred, date_created, person_name_id))
+select u.user_id, n.preferred, n.date_created, n.person_name_id, concat(n.given_name, ' ', n.family_name) as name
+from users u
+inner join (select distinct creator from outpatient_encs) c on c.creator = u.user_id
+inner join person_name n on n.person_id = u.person_id and n.voided = 0;
 
-UPDATE outpatient_encs
-SET provider = provider(encounter_id);
-
-set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
 UPDATE outpatient_encs t
-SET emr_id = patient_identifier(patient_id, @primary_emr_uuid);
+set user_entered = (select n.name from temp_outpatient_user_names n where n.user_id = t.creator
+	order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1);
 
-UPDATE outpatient_encs
-SET encounter_location=encounter_location_name(encounter_id);
+-- provider: the encounters' providers' names, then the first encounter provider, as provider() picks it
+drop temporary table if exists temp_outpatient_providers;
+create temporary table temp_outpatient_providers (index (encounter_id, encounter_provider_id, person_name_id))
+select ep.encounter_id, ep.encounter_provider_id, pn.person_name_id, concat(pn.given_name, ' ', pn.family_name) as name
+from encounter_provider ep
+inner join outpatient_encs t on t.encounter_id = ep.encounter_id
+inner join provider pv on pv.provider_id = ep.provider_id
+inner join person_name pn on pn.person_id = pv.person_id and pn.voided = 0
+where ep.voided = 0;
+
+UPDATE outpatient_encs t
+SET provider = (select p.name from temp_outpatient_providers p where p.encounter_id = t.encounter_id
+	order by p.encounter_provider_id, p.person_name_id limit 1);
+
+-- emr_id: the patients' identifiers of the type, then the preferred, then latest, as patient_identifier() picks it
+set @primary_emr_uuid = metadata_uuid('org.openmrs.module.emrapi', 'emr.primaryIdentifierType');
+drop temporary table if exists temp_outpatient_ids;
+create temporary table temp_outpatient_ids (index (patient_id, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join patient_identifier_type pit on pit.patient_identifier_type_id = i.identifier_type
+inner join (select distinct patient_id from outpatient_encs) t on t.patient_id = i.patient_id
+where (pit.name = @primary_emr_uuid or pit.uuid = @primary_emr_uuid)
+and i.voided = 0;
+
+UPDATE outpatient_encs t
+SET emr_id = (select i.identifier from temp_outpatient_ids i where i.patient_id = t.patient_id
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
 
 DROP TEMPORARY TABLE IF EXISTS temp_obs;
 create temporary table temp_obs
