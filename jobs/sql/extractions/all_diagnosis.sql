@@ -249,17 +249,27 @@ SELECT concept_id INTO @non_diagnoses
 FROM concept
 WHERE uuid = 'a2d2124b-fc2e-4aa2-ac87-792d4205dd8d';
 
-UPDATE temp_dx_concept SET notifiable = concept_in_set(diagnosis_concept, concept_from_mapping('PIH', '8612'));
-UPDATE temp_dx_concept SET womens_health = concept_in_set(diagnosis_concept, concept_from_mapping('PIH', '7957'));
-UPDATE temp_dx_concept SET urgent = concept_in_set(diagnosis_concept, concept_from_mapping('PIH', '7679'));
-UPDATE temp_dx_concept SET psychological = concept_in_set(diagnosis_concept, concept_from_mapping('PIH', '7942'));
-UPDATE temp_dx_concept SET pediatric = concept_in_set(diagnosis_concept, concept_from_mapping('PIH', '7933'));
-UPDATE temp_dx_concept SET outpatient = concept_in_set(diagnosis_concept, concept_from_mapping('PIH', '7936'));
-UPDATE temp_dx_concept SET ncd = concept_in_set(diagnosis_concept, concept_from_mapping('PIH', '7935'));
+SET @set_notifiable = concept_from_mapping('PIH', '8612');
+SET @set_womens_health = concept_from_mapping('PIH', '7957');
+SET @set_urgent = concept_from_mapping('PIH', '7679');
+SET @set_psychological = concept_from_mapping('PIH', '7942');
+SET @set_pediatric = concept_from_mapping('PIH', '7933');
+SET @set_outpatient = concept_from_mapping('PIH', '7936');
+SET @set_ncd = concept_from_mapping('PIH', '7935');
+SET @set_ed = concept_from_mapping('PIH', '7934');
+SET @set_age_restricted = concept_from_mapping('PIH', '7677');
+SET @set_oncology = concept_from_mapping('PIH', '8934');
+UPDATE temp_dx_concept SET notifiable = concept_in_set(diagnosis_concept, @set_notifiable);
+UPDATE temp_dx_concept SET womens_health = concept_in_set(diagnosis_concept, @set_womens_health);
+UPDATE temp_dx_concept SET urgent = concept_in_set(diagnosis_concept, @set_urgent);
+UPDATE temp_dx_concept SET psychological = concept_in_set(diagnosis_concept, @set_psychological);
+UPDATE temp_dx_concept SET pediatric = concept_in_set(diagnosis_concept, @set_pediatric);
+UPDATE temp_dx_concept SET outpatient = concept_in_set(diagnosis_concept, @set_outpatient);
+UPDATE temp_dx_concept SET ncd = concept_in_set(diagnosis_concept, @set_ncd);
 UPDATE temp_dx_concept SET non_diagnosis = concept_in_set(diagnosis_concept, @non_diagnoses);
-UPDATE temp_dx_concept SET ed = concept_in_set(diagnosis_concept, concept_from_mapping('PIH', '7934'));
-UPDATE temp_dx_concept SET age_restricted = concept_in_set(diagnosis_concept, concept_from_mapping('PIH', '7677'));
-UPDATE temp_dx_concept SET oncology = concept_in_set(diagnosis_concept, concept_from_mapping('PIH', '8934'));
+UPDATE temp_dx_concept SET ed = concept_in_set(diagnosis_concept, @set_ed);
+UPDATE temp_dx_concept SET age_restricted = concept_in_set(diagnosis_concept, @set_age_restricted);
+UPDATE temp_dx_concept SET oncology = concept_in_set(diagnosis_concept, @set_oncology);
 
 update all_diagnosis d 
 inner join temp_dx_concept t on t.diagnosis_concept = d.diagnosis_concept
