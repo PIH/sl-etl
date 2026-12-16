@@ -443,22 +443,29 @@ create temporary table temp_mh_diagnosis
  index (encounter_id)
 );
 
+-- the psychological diagnosis set's members, and the members of its member sets, found once (concept_in_set() looked them up for each obs)
+drop temporary table if exists temp_psych_diagnosis_concepts;
+create temporary table temp_psych_diagnosis_concepts (concept_id int primary key)
+select cs.concept_id from concept_set cs where cs.concept_set = @psych_diagnosis_set
+union
+select cs2.concept_id from concept_set cs inner join concept_set cs2 on cs2.concept_set = cs.concept_id where cs.concept_set = @psych_diagnosis_set;
+
 -- a temporary table can be read only once per statement, hence one update per column
 insert into temp_mh_diagnosis (encounter_id)
 select encounter_id from temp_mh;
 
 update temp_mh_diagnosis d set diagnosis_1 =
   (select o2.value_coded from temp_obs o2 where o2.encounter_id = d.encounter_id and o2.concept_id = @diagnosis
-   and concept_in_set(o2.value_coded, @psych_diagnosis_set) order by o2.obs_id limit 1 offset 0);
+   and o2.value_coded in (select c.concept_id from temp_psych_diagnosis_concepts c) order by o2.obs_id limit 1 offset 0);
 update temp_mh_diagnosis d set diagnosis_2 =
   (select o2.value_coded from temp_obs o2 where o2.encounter_id = d.encounter_id and o2.concept_id = @diagnosis
-   and concept_in_set(o2.value_coded, @psych_diagnosis_set) order by o2.obs_id limit 1 offset 1);
+   and o2.value_coded in (select c.concept_id from temp_psych_diagnosis_concepts c) order by o2.obs_id limit 1 offset 1);
 update temp_mh_diagnosis d set diagnosis_3 =
   (select o2.value_coded from temp_obs o2 where o2.encounter_id = d.encounter_id and o2.concept_id = @diagnosis
-   and concept_in_set(o2.value_coded, @psych_diagnosis_set) order by o2.obs_id limit 1 offset 2);
+   and o2.value_coded in (select c.concept_id from temp_psych_diagnosis_concepts c) order by o2.obs_id limit 1 offset 2);
 update temp_mh_diagnosis d set diagnosis_4 =
   (select o2.value_coded from temp_obs o2 where o2.encounter_id = d.encounter_id and o2.concept_id = @diagnosis
-   and concept_in_set(o2.value_coded, @psych_diagnosis_set) order by o2.obs_id limit 1 offset 3);
+   and o2.value_coded in (select c.concept_id from temp_psych_diagnosis_concepts c) order by o2.obs_id limit 1 offset 3);
 update temp_mh_diagnosis d set noncoded_obs_id =
   (select o2.obs_id from temp_obs o2 where o2.encounter_id = d.encounter_id and o2.concept_id = @diagnosis
    and o2.value_coded = @other_diagnosis order by o2.obs_datetime desc, o2.obs_id desc limit 1);
