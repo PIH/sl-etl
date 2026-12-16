@@ -1,6 +1,6 @@
 set @partition = '${partitionNum}';
-select encounter_type_id into @labor_enc
-from encounter_type et where uuid='ac5ec970-31b7-4659-9141-284bfbc13c69';
+set @labor_enc = (select encounter_type_id
+from encounter_type et where uuid='ac5ec970-31b7-4659-9141-284bfbc13c69');
 set @pregnancyProgramId = program('Pregnancy');
 
 -- ---------------------------------------------------------------
