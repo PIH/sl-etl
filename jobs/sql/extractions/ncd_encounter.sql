@@ -342,14 +342,14 @@ set @other_hemoglobinopathy  = concept_from_mapping('PIH','10134');
 
 -- orders
 SET @hba1c_order_c               = concept_from_mapping('PIH', '7460');
-select order_type_id into @testOrder from order_type ot where uuid = '52a447d3-a64a-11e3-9aeb-50e549534c5e';
+set @testOrder = (select order_type_id from order_type ot where uuid = '52a447d3-a64a-11e3-9aeb-50e549534c5e');
 
-select encounter_type_id INTO @NCDInitial FROM encounter_type where uuid = 'ae06d311-1866-455b-8a64-126a9bd74171'; 
-select encounter_type_id INTO @NCDFollowup FROM encounter_type where uuid = '5cbfd6a2-92d9-4ad0-b526-9d29bfe1d10c'; 
-select encounter_type_id INTO @NCDFollowupPart1 FROM encounter_type where uuid = 'e02a8c32-4f14-4ff7-a4e9-2f087d9a1cf7'; 
-select encounter_type_id INTO @NCDFollowupPart2 FROM encounter_type where uuid = '6a3afa6f-8f78-44a9-80c9-3f4f3b6ad8f2'; 
-select encounter_type_id INTO @NCDInitialPart1 FROM encounter_type where uuid = '48c413c4-e7f6-491a-8431-900451fe8a32'; 
-select encounter_type_id INTO @NCDInitialPart2 FROM encounter_type where uuid = '43423212-6f70-4df8-a9f7-2aef88df1ee2'; 
+set @NCDInitial = (select encounter_type_id FROM encounter_type where uuid = 'ae06d311-1866-455b-8a64-126a9bd74171'); 
+set @NCDFollowup = (select encounter_type_id FROM encounter_type where uuid = '5cbfd6a2-92d9-4ad0-b526-9d29bfe1d10c'); 
+set @NCDFollowupPart1 = (select encounter_type_id FROM encounter_type where uuid = 'e02a8c32-4f14-4ff7-a4e9-2f087d9a1cf7'); 
+set @NCDFollowupPart2 = (select encounter_type_id FROM encounter_type where uuid = '6a3afa6f-8f78-44a9-80c9-3f4f3b6ad8f2'); 
+set @NCDInitialPart1 = (select encounter_type_id FROM encounter_type where uuid = '48c413c4-e7f6-491a-8431-900451fe8a32'); 
+set @NCDInitialPart2 = (select encounter_type_id FROM encounter_type where uuid = '43423212-6f70-4df8-a9f7-2aef88df1ee2'); 
 
 set @ncdProgramId = program('NCD'); 
 
@@ -554,12 +554,22 @@ create index ncd_encounter_ei on temp_ncd(encounter_id);
 -- name lookups are done once per user / location / encounter type / patient
 -- instead of once per encounter
 -- ============================================================
+-- user names: the creators' non-voided names, then the preferred, then latest, as person_name_of_user() picks it
+drop temporary table if exists temp_ncd_user_names;
+create temporary table temp_ncd_user_names (index (user_id, preferred, date_created, person_name_id))
+select u.user_id, pn.preferred, pn.date_created, pn.person_name_id, concat(pn.given_name, ' ', pn.family_name) as name
+from users u
+inner join (select distinct creator_user_id from temp_ncd where creator_user_id is not null) c on c.creator_user_id = u.user_id
+inner join person_name pn on pn.person_id = u.person_id and pn.voided = 0;
+
 drop temporary table if exists temp_ncd_users;
 create temporary table temp_ncd_users
 	(user_id int(11) primary key,
 	user_name text);
 insert into temp_ncd_users
-select u.creator_user_id, person_name_of_user(u.creator_user_id)
+select u.creator_user_id,
+	(select n.name from temp_ncd_user_names n where n.user_id = u.creator_user_id
+	order by n.preferred desc, n.date_created desc, n.person_name_id desc limit 1)
 from (select distinct creator_user_id from temp_ncd where creator_user_id is not null) u;
 
 drop temporary table if exists temp_ncd_locations;
@@ -567,24 +577,58 @@ create temporary table temp_ncd_locations
 	(location_id int(11) primary key,
 	location_name text);
 insert into temp_ncd_locations
-select l.encounter_location_id, location_name(l.encounter_location_id)
-from (select distinct encounter_location_id from temp_ncd where encounter_location_id is not null) l;
+select l.location_id, l.name
+from (select distinct encounter_location_id from temp_ncd where encounter_location_id is not null) tl
+inner join location l on l.location_id = tl.encounter_location_id;
 
+-- as encounterName() reads it: non-retired types only
 drop temporary table if exists temp_ncd_enc_types;
 create temporary table temp_ncd_enc_types
 	(encounter_type_id int(11) primary key,
 	encounter_type_name varchar(255));
 insert into temp_ncd_enc_types
-select et.encounter_type_id, encounterName(et.encounter_type_id)
-from (select distinct encounter_type_id from temp_ncd where encounter_type_id is not null) et;
+select et.encounter_type_id, et.name
+from (select distinct encounter_type_id from temp_ncd where encounter_type_id is not null) t
+inner join encounter_type et on et.encounter_type_id = t.encounter_type_id and et.retired = 0;
 
 drop temporary table if exists temp_ncd_patients;
 create temporary table temp_ncd_patients
 	(patient_id int(11) primary key,
 	emr_id varchar(255));
-insert into temp_ncd_patients (patient_id, emr_id)
-select p.patient_id, patient_identifier(p.patient_id, @primary_id_type)
-from (select distinct patient_id from temp_ncd) p;
+insert into temp_ncd_patients (patient_id)
+select distinct patient_id from temp_ncd;
+
+-- the patients' identifiers of the type read once, then the preferred, then latest, as patient_identifier() picks it
+drop temporary table if exists temp_ncd_identifiers;
+create temporary table temp_ncd_identifiers (index (patient_id, preferred, date_created, patient_identifier_id))
+select i.patient_id, i.preferred, i.date_created, i.patient_identifier_id, i.identifier
+from patient_identifier i
+inner join patient_identifier_type pit on pit.patient_identifier_type_id = i.identifier_type
+inner join temp_ncd_patients p on p.patient_id = i.patient_id
+where (pit.name = @primary_id_type or pit.uuid = @primary_id_type)
+and i.voided = 0;
+
+update temp_ncd_patients p set emr_id = (select i.identifier from temp_ncd_identifiers i where i.patient_id = p.patient_id
+	order by i.preferred desc, i.date_created desc, i.patient_identifier_id desc limit 1);
+
+-- the patients' non-voided NCD programs, read once for the program pick below
+drop temporary table if exists temp_ncd_programs;
+create temporary table temp_ncd_programs (index (patient_id, date_enrolled, patient_program_id))
+select pp.patient_id, pp.patient_program_id, pp.date_enrolled, pp.date_completed
+from patient_program pp
+inner join temp_ncd_patients p on p.patient_id = pp.patient_id
+where pp.program_id = @ncdProgramId
+and pp.voided = 0;
+
+-- the encounters' providers' names, for the pick below as provider() makes it
+drop temporary table if exists temp_ncd_providers;
+create temporary table temp_ncd_providers (index (encounter_id, encounter_provider_id, person_name_id))
+select ep.encounter_id, ep.encounter_provider_id, pn.person_name_id, concat(pn.given_name, ' ', pn.family_name) as name
+from encounter_provider ep
+inner join temp_ncd t on t.encounter_id = ep.encounter_id
+inner join provider pv on pv.provider_id = ep.provider_id
+inner join person_name pn on pn.person_id = pv.person_id and pn.voided = 0
+where ep.voided = 0;
 
 update temp_ncd t
 left join temp_ncd_users u      on u.user_id = t.creator_user_id
@@ -597,14 +641,14 @@ set t.user_entered       = u.user_name,
 	t.emr_id             = p.emr_id,
 	-- same logic as patient_program_id_from_encounter(), plus pp.voided = 0 (BUG FIX: voided enrollments were being returned)
 	t.ncd_program_id     = (select pp.patient_program_id
-	                        from patient_program pp
+	                        from temp_ncd_programs pp
 	                        where pp.patient_id = t.patient_id
-	                        and pp.program_id = @ncdProgramId
-	                        and pp.voided = 0
 	                        and date(pp.date_enrolled) <= date(t.encounter_datetime)
 	                        and (date(pp.date_completed) >= date(t.encounter_datetime) or pp.date_completed is null)
 	                        order by pp.date_enrolled desc, pp.patient_program_id desc limit 1),
-	t.provider           = provider(t.encounter_id);
+	-- the first encounter provider, as provider() picks it
+	t.provider           = (select pv.name from temp_ncd_providers pv where pv.encounter_id = t.encounter_id
+	                        order by pv.encounter_provider_id, pv.person_name_id limit 1);
 
 -- obs level columns
 DROP TEMPORARY TABLE IF EXISTS temp_obs;
