@@ -273,6 +273,8 @@ insert into temp_transfusion (encounter_id, obs_group_id, product)
 select encounter_id, obs_group_id, value_coded
 from temp_obs
 where concept_id = @transfusion_of_fluid;
+create index temp_transfusion_ep on temp_transfusion (encounter_id, product);
+create index temp_obs_ogc on temp_obs (obs_group_id, concept_id);
 
 UPDATE temp_transfusion tt SET volume =
     (select o.value_numeric from temp_obs o
