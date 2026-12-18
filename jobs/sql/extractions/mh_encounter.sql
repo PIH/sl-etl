@@ -293,6 +293,7 @@ where o.voided = 0;
 create index temp_obs_encs_ei on temp_obs(encounter_id);
 create index temp_obs_encs_c1 on temp_obs(encounter_id, obs_group_id);
 create index temp_obs_encs_c2 on temp_obs(encounter_id, concept_id);
+create index temp_obs_oi on temp_obs(obs_id); -- the non-coded diagnosis join reads temp_obs by obs_id (P9)
 
 -- referrals
 set @rbc = concept_from_mapping('PIH','Role of referring person');
