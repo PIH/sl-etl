@@ -39,7 +39,8 @@ CREATE TEMPORARY TABLE temp_vitals
 insert into temp_vitals(patient_id, encounter_id, visit_id, encounter_datetime, date_entered, creator, encounter_location_id)   
 select e.patient_id,  e.encounter_id, e.visit_id, e.encounter_datetime, e.date_created, e.creator, e.location_id  from encounter e
 where e.encounter_type in (@vitals_encounter, @vitals_ncd)
-and e.voided = 0;
+and e.voided = 0
+order by e.encounter_id;
 
 create index temp_vitals_ei on temp_vitals(encounter_id);
 
@@ -62,9 +63,18 @@ update temp_vitals tv
 inner join temp_identifiers ti on ti.patient_id = tv.patient_id
 set tv.emr_id = ti.emr_id;
 
--- provider name
+-- provider name: the encounter's first provider (lowest encounter_provider_id), as the provider() function picks
+DROP TEMPORARY TABLE IF EXISTS temp_first_provider;
+CREATE TEMPORARY TABLE temp_first_provider (encounter_id int primary key, encounter_provider_id int)
+select ep.encounter_id, min(ep.encounter_provider_id) as encounter_provider_id
+from encounter_provider ep
+inner join temp_vitals t on t.encounter_id = ep.encounter_id
+where ep.voided = 0
+group by ep.encounter_id;
+
 update temp_vitals tv 
-inner join encounter_provider ep on ep.encounter_id  = tv.encounter_id and ep.voided = 0
+inner join temp_first_provider fp on fp.encounter_id = tv.encounter_id
+inner join encounter_provider ep on ep.encounter_provider_id = fp.encounter_provider_id
 set tv.provider_id = ep.provider_id ;
 
 DROP TEMPORARY TABLE IF EXISTS temp_providers;
@@ -159,6 +169,15 @@ and o.concept_id in (
 );
 
 create index temp_obs_concept_id on temp_obs(encounter_id,concept_id);
+
+-- keep only the latest obs (highest obs_id) of each concept in an encounter, so each update below matches one row
+DROP TEMPORARY TABLE IF EXISTS temp_obs_latest;
+create temporary table temp_obs_latest (obs_id int primary key)
+select max(obs_id) as obs_id from temp_obs group by encounter_id, concept_id;
+
+delete o from temp_obs o
+left outer join temp_obs_latest l on l.obs_id = o.obs_id
+where l.obs_id is null;
    
 -- weight   
 UPDATE temp_vitals t
@@ -233,18 +252,18 @@ inner join temp_obs o ON t.encounter_id = o.encounter_id
         AND o.concept_id = @cc 
 SET chief_complaint = o.value_text;
 
--- The indexes are calculated using the ecnounter_date
+-- The indexes are calculated using the ecnounter_date, per patient (they were per emr_id: rows without one were each numbered 1)
 -- index = 1 + the number of the patient's rows that come before it in that order (all_vitals_id breaks ties),
 -- counted against a copy (a temporary table can't be opened twice in one statement)
 DROP TEMPORARY TABLE IF EXISTS temp_vitals_index_order;
-CREATE TEMPORARY TABLE temp_vitals_index_order (index (emr_id, encounter_datetime, date_entered, all_vitals_id))
-SELECT emr_id, encounter_datetime, date_entered, all_vitals_id FROM temp_vitals;
+CREATE TEMPORARY TABLE temp_vitals_index_order (index (patient_id, encounter_datetime, date_entered, all_vitals_id))
+SELECT patient_id, encounter_datetime, date_entered, all_vitals_id FROM temp_vitals;
 
 ### index ascending
 update temp_vitals t
 set t.index_asc =
     (select count(*) from temp_vitals_index_order c
-     where c.emr_id = t.emr_id
+     where c.patient_id = t.patient_id
        and (c.encounter_datetime < t.encounter_datetime
             or (c.encounter_datetime = t.encounter_datetime
                 and (c.date_entered < t.date_entered
@@ -254,7 +273,7 @@ set t.index_asc =
 update temp_vitals t
 set t.index_desc =
     (select count(*) from temp_vitals_index_order c
-     where c.emr_id = t.emr_id
+     where c.patient_id = t.patient_id
        and (c.encounter_datetime > t.encounter_datetime
             or (c.encounter_datetime = t.encounter_datetime
                 and (c.date_entered > t.date_entered

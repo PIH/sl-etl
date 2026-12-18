@@ -75,7 +75,7 @@ apgar_score_onemin              float,
 apgar_score_5min                float,         
 apgar_score_10min               float,         
 breastfeeding                   varchar(3),    
-pac_type                        varchar(250),  
+pac_type                        varchar(1000),  
 fp_counselling                  varchar(10),   
 family_planning                 varchar(10),   
 maternal_outcome_date           date,          
@@ -241,12 +241,7 @@ UPDATE mch_delivery_form SET maternal_disposition=obs_value_coded_list_from_temp
 UPDATE mch_delivery_form SET hcw_delivery=obs_value_text_from_temp(encounter_id,'PIH','6592');
 UPDATE mch_delivery_form SET hcw_type=obs_value_coded_list_from_temp(encounter_id,'PIH','14411','en');
 
-DROP TEMPORARY TABLE IF EXISTS pac_type_values;
-CREATE TEMPORARY TABLE pac_type_values
-SELECT encounter_id,value_coded_name(obs_id,'en') name FROM temp_obs
-WHERE concept_id=concept_from_mapping('PIH','14376');
-
-create index pac_type_values_ei on pac_type_values(encounter_id);
+UPDATE mch_delivery_form SET pac_type=obs_value_coded_list_from_temp(encounter_id,'PIH','14376','en');
 
 SELECT 
 concat(@partition,"-",patient_id)  as patient_id,
@@ -318,7 +313,7 @@ apgar_score_onemin,
 apgar_score_5min,
 apgar_score_10min,
 breastfeeding,
-p.name AS pac_type,
+pac_type,
 fp_counselling,
 family_planning,
 maternal_outcome_date,
@@ -327,6 +322,4 @@ hcw_delivery,
 hcw_type,
 index_asc,
 index_desc
-FROM mch_delivery_form t
-LEFT OUTER JOIN pac_type_values p
-ON t.encounter_id =p.encounter_id;
+FROM mch_delivery_form t;

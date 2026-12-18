@@ -165,7 +165,7 @@ SET t.entered_by = person_name(u.person_id),
     t.date_created = e.date_created;
 
 UPDATE all_diagnosis d 
-inner join temp_dx_encounter t on t.encounter_id = d.encounter_id
+inner join temp_dx_encounter t on t.encounter_id = d.encounter_id and t.patient_id = d.patient_id
 set d.encounter_location = t.encounter_location,
 	d.age_at_encounter = t.age_at_encounter,
 	d.entered_by = t.entered_by,

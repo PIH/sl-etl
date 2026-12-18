@@ -624,9 +624,10 @@ create index temp_obs_ci4 on temp_obs(obs_group_id, concept_id);
 
 DROP TEMPORARY TABLE IF EXISTS limitation_obs_id;
 CREATE TEMPORARY TABLE limitation_obs_id
-SELECT encounter_id, obs_id AS obs_group_id
+SELECT encounter_id, max(obs_id) AS obs_group_id -- the latest group if several (P10)
 FROM temp_obs
-WHERE concept_id = @lung_pih_14587;
+WHERE concept_id = @lung_pih_14587
+GROUP BY encounter_id;
 
 create index limitation_obs_id_c1 on limitation_obs_id(encounter_id, obs_group_id);
 

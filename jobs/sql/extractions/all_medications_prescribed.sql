@@ -207,11 +207,15 @@ where voided = 0
   and drug_order_id is not null
 group by drug_order_id;
 
+-- one grouped pass instead of a lookup per order (P6)
 update temp_dispense_qty t
-set t.latest_id = (select max(md.medication_dispense_id) from medication_dispense md
-                   where md.drug_order_id = t.drug_order_id
-                     and md.voided = 0
-                     and md.date_created = t.latest_created);
+inner join (select md.drug_order_id, md.date_created, max(md.medication_dispense_id) as latest_id
+            from medication_dispense md
+            where md.voided = 0
+              and md.drug_order_id is not null
+            group by md.drug_order_id, md.date_created) l
+        on l.drug_order_id = t.drug_order_id and l.date_created = t.latest_created
+set t.latest_id = l.latest_id;
 
 drop temporary table if exists temp_order_statuses;
 create temporary table temp_order_statuses

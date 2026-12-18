@@ -47,7 +47,8 @@ from patient_state ps
 inner join patient_program pp on pp.patient_program_id = ps.patient_program_id 
 	and pp.program_id  = @pregnancyProgramId
 	and pp.voided = 0
-where ps.voided = 0;
+where ps.voided = 0
+order by ps.patient_state_id;
 
 update temp_ps SET emr_id = patient_identifier(patient_id, 'c09a1d24-7162-11eb-8aa6-0242ac110002');
 
