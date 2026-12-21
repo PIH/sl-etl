@@ -25,7 +25,8 @@ insert into temp_mc_relation(patient_id,patient_id_mother, creator, datetime_ent
 select person_b, person_a, creator, date_created
 from relationship r
 where relationship in (@mother, @parent)
-and voided = 0;
+and voided = 0
+order by r.relationship_id;
 
 -- delete rows where the "mother" is male
 delete t from temp_mc_relation t 
@@ -49,8 +50,16 @@ set patient_uuid = p.uuid;
 
 set @person_exists_question = concept_from_mapping('PIH','20150');
 
+-- children registered on the delivery form: their uuids, read once and indexed
+drop temporary table if exists temp_delivery_form_child;
+create temporary table temp_delivery_form_child (patient_uuid varchar(255), index (patient_uuid));
+insert into temp_delivery_form_child (patient_uuid)
+select distinct o.comments from obs o where o.concept_id = @person_exists_question and o.voided = 0 and o.comments is not null;
+
+create index temp_mc_relation_pu on temp_mc_relation(patient_uuid);
+
 update temp_mc_relation t
-inner join obs o on o.concept_id = @person_exists_question and o.voided = 0 and o.comments = t.patient_uuid
+inner join temp_delivery_form_child d on d.patient_uuid = t.patient_uuid
 set relationship_source = 'Delivery Form';
 
 update temp_mc_relation t

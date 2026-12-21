@@ -365,29 +365,39 @@ UPDATE ncd_patient tgt
 INNER JOIN temp_mschool_card tm ON tgt.patient_id =tm.person_id 
 SET tgt.ever_missed_school=tm.ever_missed_school, tgt.cardiomyopathy=tm.cardiomyopathy;
 
+-- HbA1c results; a temporary table (it was a permanent table in the source database: the DROP removes it)
 DROP TABLE IF EXISTS hb1ac_results;
-CREATE TABLE hb1ac_results AS
-SELECT e.encounter_id, cast(e.encounter_datetime AS date) AS encounter_date, CAST(o.obs_datetime AS date) AS obs_date,
-o.person_id, o.value_numeric
+CREATE TEMPORARY TABLE hb1ac_results AS
+SELECT e.encounter_id, e.encounter_datetime, cast(e.encounter_datetime AS date) AS encounter_date, CAST(o.obs_datetime AS date) AS obs_date,
+o.obs_id, o.person_id, o.value_numeric
 FROM encounter e
-INNER JOIN obs o ON e.encounter_id = o.encounter_id
+INNER JOIN obs o ON e.encounter_id = o.encounter_id AND o.voided = 0
 WHERE e.encounter_type =@labResultEnc
-AND o.concept_id NOT IN (@order_number,@result_date,@test_location,@test_status,@collection_date_estimated)
+AND e.voided = 0
 AND o.concept_id = concept_from_mapping('PIH','7460');
 
-create index hb1ac_results_pi on hb1ac_results(person_id);
+create index hb1ac_results_pi on hb1ac_results(person_id, encounter_datetime);
+create index hb1ac_results_oi on hb1ac_results(obs_id);
+
+-- most recent result: the latest encounter, then the latest obs in it
+DROP TEMPORARY TABLE IF EXISTS temp_hba1c_latest_datetime;
+CREATE TEMPORARY TABLE temp_hba1c_latest_datetime (person_id int, encounter_datetime datetime, index (person_id, encounter_datetime));
+INSERT INTO temp_hba1c_latest_datetime (person_id, encounter_datetime)
+SELECT person_id, max(encounter_datetime) FROM hb1ac_results GROUP BY person_id;
+
+DROP TEMPORARY TABLE IF EXISTS temp_hba1c_latest;
+CREATE TEMPORARY TABLE temp_hba1c_latest (person_id int, obs_id int, index (person_id));
+INSERT INTO temp_hba1c_latest (person_id, obs_id)
+SELECT h.person_id, max(h.obs_id)
+FROM hb1ac_results h
+INNER JOIN temp_hba1c_latest_datetime d ON d.person_id = h.person_id AND d.encounter_datetime = h.encounter_datetime
+GROUP BY h.person_id;
 
 UPDATE ncd_patient t
-INNER JOIN hb1ac_results o ON t.patient_id=o.person_id
-SET t.most_recent_hba1c_value= o.value_numeric;
-
-UPDATE ncd_patient t
-INNER JOIN (SELECT max(encounter_date) AS encounter_date, person_id 
-FROM hb1ac_results
-GROUP BY person_id
-) o
-ON t.patient_id=o.person_id
-SET t.most_recent_hba1c_date= o.encounter_date;
+INNER JOIN temp_hba1c_latest l ON l.person_id = t.patient_id
+INNER JOIN hb1ac_results o ON o.obs_id = l.obs_id
+SET t.most_recent_hba1c_value = o.value_numeric,
+    t.most_recent_hba1c_date = o.encounter_date;
 
 UPDATE ncd_patient n
 inner join patient_program pp on pp.patient_program_id = recent_program_id

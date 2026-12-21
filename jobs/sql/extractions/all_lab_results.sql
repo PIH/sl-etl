@@ -178,9 +178,18 @@ left join encounter_type et   on et.encounter_type_id = e.encounter_type
 left join location l          on l.location_id = e.location_id
 left join temp_lab_users u    on u.user_id = e.creator;
 
--- results date, once per encounter (was one join to obs per result row)
+-- results date, once per encounter (was one join to obs per result row); the latest obs (highest obs_id) if several
+DROP TEMPORARY TABLE IF EXISTS temp_lab_result_date;
+CREATE TEMPORARY TABLE temp_lab_result_date (encounter_id int primary key, obs_id int)
+select o.encounter_id, max(o.obs_id) as obs_id
+from obs o
+inner join temp_lab_encounter t on t.encounter_id = o.encounter_id
+where o.voided = 0 and o.concept_id = @result_date
+group by o.encounter_id;
+
 update temp_lab_encounter t
-inner join obs o on o.encounter_id = t.encounter_id and o.voided = 0 and o.concept_id = @result_date
+inner join temp_lab_result_date rd on rd.encounter_id = t.encounter_id
+inner join obs o on o.obs_id = rd.obs_id
 set t.results_date = o.value_datetime,
 	t.results_entry_date = o.date_created;
 

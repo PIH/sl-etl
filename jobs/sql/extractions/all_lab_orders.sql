@@ -71,7 +71,10 @@ SELECT
 FROM
     orders o
 WHERE o.order_type_id =@testOrder
-      AND order_action = 'NEW';
+      AND order_action = 'NEW'
+      AND o.voided = 0;
+
+create index temp_report_oei on temp_report(order_encounter_id);
 
 -- REMOVE TEST PATIENTS
 DELETE
@@ -96,29 +99,43 @@ CREATE TEMPORARY TABLE temp_spec
 (
     specimen_encounter_id INT,
     visit_id INT,
+    obs_id INT,
     order_number   VARCHAR(255) 
    );      
 
 CREATE  INDEX order_number ON temp_spec(order_number);
 
+SET @specimen_order_number = CONCEPT_FROM_MAPPING('PIH','10781');
 INSERT INTO temp_spec (
     specimen_encounter_id,
     visit_id,
+    obs_id,
     order_number
 )
 SELECT
     e.encounter_id,
     e.visit_id, 
+    o.obs_id,
     o.value_text
 FROM
     encounter e
-    INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0 AND o.concept_id =  CONCEPT_FROM_MAPPING('PIH','10781')
+    INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0 AND o.concept_id = @specimen_order_number
 WHERE e.encounter_type = @specimenCollEnc
       AND e.voided = 0;
 
+CREATE INDEX temp_spec_oi ON temp_spec(obs_id);
+
+-- if an order number was recorded on several specimen encounters, use the latest recorded (highest obs_id)
+DROP TEMPORARY TABLE IF EXISTS temp_spec_latest;
+CREATE TEMPORARY TABLE temp_spec_latest (order_number VARCHAR(255) PRIMARY KEY, obs_id INT)
+SELECT order_number, max(obs_id) AS obs_id FROM temp_spec WHERE order_number IS NOT NULL GROUP BY order_number;
+
 UPDATE temp_report t
-  LEFT OUTER JOIN temp_spec ts ON ts.order_number = t.order_number 
+  LEFT OUTER JOIN temp_spec_latest tsl ON tsl.order_number = t.order_number
+  LEFT OUTER JOIN temp_spec ts ON ts.obs_id = tsl.obs_id
   SET  t.specimen_encounter_id = ts.specimen_encounter_id;
+
+create index temp_report_sei on temp_report(specimen_encounter_id);
 
 
 DROP TABLE IF EXISTS dist_patients;
@@ -184,19 +201,34 @@ update temp_report t
   inner join encounter e on e.encounter_id = t.specimen_encounter_id
 set t.specimen_collection_datetime = e.encounter_datetime;
 
+-- specimen encounter obs: the latest (highest obs_id) of each concept
+set @test_location = concept_from_mapping('PIH','11791');
+set @results_date = concept_from_mapping('PIH','Date of test results');
+set @collection_date_estimated = concept_from_mapping('PIH','11781');
+
+DROP TEMPORARY TABLE IF EXISTS temp_spec_obs;
+CREATE TEMPORARY TABLE temp_spec_obs (encounter_id INT, concept_id INT, obs_id INT, PRIMARY KEY (encounter_id, concept_id))
+select o.encounter_id, o.concept_id, max(o.obs_id) as obs_id
+from obs o
+inner join (select distinct specimen_encounter_id from temp_report where specimen_encounter_id is not null) se
+  on se.specimen_encounter_id = o.encounter_id
+where o.voided = 0
+  and o.concept_id in (@test_location, @results_date, @collection_date_estimated)
+group by o.encounter_id, o.concept_id;
+
 update temp_report t 
-  inner join obs o on o.encounter_id = t.specimen_encounter_id and o.voided  = 0 
-    and o.concept_id = concept_from_mapping('PIH','11791')
+  inner join temp_spec_obs so on so.encounter_id = t.specimen_encounter_id and so.concept_id = @test_location
+  inner join obs o on o.obs_id = so.obs_id
 set test_location = concept_name(o.value_coded, @locale);
  
 update temp_report t 
-  inner join obs o on o.encounter_id = t.specimen_encounter_id and o.voided  = 0 
-    and o.concept_id = concept_from_mapping('PIH','Date of test results')
+  inner join temp_spec_obs so on so.encounter_id = t.specimen_encounter_id and so.concept_id = @results_date
+  inner join obs o on o.obs_id = so.obs_id
 set results_date = o.value_datetime;
 
 update temp_report t 
-  inner join obs o on o.encounter_id = t.specimen_encounter_id and o.voided  = 0 
-    and o.concept_id = concept_from_mapping('PIH','11781')
+  inner join temp_spec_obs so on so.encounter_id = t.specimen_encounter_id and so.concept_id = @collection_date_estimated
+  inner join obs o on o.obs_id = so.obs_id
 set collection_date_estimated = concept_name(o.value_coded, @locale);
 
 -- final output

@@ -55,6 +55,8 @@ from obs o
 inner join temp_disch_encs t on t.encounter_id = o.encounter_id
 where o.voided = 0;
 
+create index temp_obs_ec on temp_obs(encounter_id, concept_id);
+
 UPDATE temp_disch_encs
 SET next_appointment_date=obs_value_datetime_from_temp(encounter_id, 'PIH','5096');
 

@@ -85,7 +85,7 @@ select p.provider_id, provider_name_from_provider_id(p.provider_id), p.provider_
 from provider p
 left join temp_ae_roles r on r.provider_role_id = p.provider_role_id;
 
--- one provider per encounter (lowest encounter_provider_id)
+-- one provider per encounter (lowest non-voided encounter_provider_id)
 drop temporary table if exists temp_ae_enc_provider;
 create temporary table temp_ae_enc_provider
 (encounter_id int(11) primary key,
@@ -94,6 +94,7 @@ insert into temp_ae_enc_provider
 select ep.encounter_id, ep.provider_id
 from (select encounter_id, min(encounter_provider_id) as encounter_provider_id
       from encounter_provider
+      where voided = 0
       group by encounter_id) f
 inner join encounter_provider ep on ep.encounter_provider_id = f.encounter_provider_id;
 
@@ -106,12 +107,24 @@ CREATE TEMPORARY TABLE temp_obs_collated
 insert into temp_obs_collated
 select encounter_id,
        max(case when concept_id = @next_appt_date_concept_id then value_datetime end),
-       max(case when concept_id = @disposition_concept_id then concept_name(value_coded, @locale) end)
+       null
 from obs
 where concept_id in (@next_appt_date_concept_id, @disposition_concept_id)
   and voided = 0
   and encounter_id is not null
 group by encounter_id;
+
+-- disposition: the latest entered (highest obs_id) if an encounter has more than one
+update temp_obs_collated t
+inner join
+    (select encounter_id, max(obs_id) as obs_id
+     from obs
+     where concept_id = @disposition_concept_id
+       and voided = 0
+       and encounter_id is not null
+     group by encounter_id) d on d.encounter_id = t.encounter_id
+inner join obs o on o.obs_id = d.obs_id
+set t.disposition = concept_name(o.value_coded, @locale);
 
 -- other modifiers: distinct (encounter, creator, date) first, then usernames
 drop temporary table if exists temp_obs_modifiers;
@@ -189,8 +202,10 @@ select x.patient_id,
 from (select patient_id, min(min_dt) as min1 from temp_ae_visit_min group by patient_id) x
 left join person p on p.person_id = x.patient_id;
 
+-- if two visits share the earliest datetime, use the lowest visit key (P10)
 update temp_patient p
-inner join temp_ae_visit_min v on v.patient_id = p.patient_id and v.min_dt = p.min1
+inner join (select patient_id, min_dt, min(visit_key) as visit_key
+            from temp_ae_visit_min group by patient_id, min_dt) v on v.patient_id = p.patient_id and v.min_dt = p.min1
 set p.key1 = v.visit_key;
 
 update temp_patient p
